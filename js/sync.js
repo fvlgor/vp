@@ -72,7 +72,7 @@ export async function purgeExpiredCloudRecords() {
             collection(firestoreDb, "vp_channels"),
             where("lastActive", "<=", sixMonthsCutoff)
         );
-        const chanSnaps = await getDocs(inactiveChannelsQuery);
+const chanSnaps = await getDocs(inactiveChannelsQuery);
         chanSnaps.forEach(docSnap => {
             deleteDoc(docSnap.ref).catch(() => {});
         });
@@ -81,6 +81,11 @@ export async function purgeExpiredCloudRecords() {
 
 export async function broadcastEvent(payload) {
     bc.postMessage(payload);
+
+    // Exclude high-frequency ephemeral heartbeats and PTT key-down states from Firestore writes
+    const ephemeralTypes = ['PRESENCE', 'USER_LEAVE', 'PTT_STATE'];
+    if (ephemeralTypes.includes(payload.type)) return;
+
     if (isCloudActive && firestoreDb) {
         try {
             const { collection, addDoc, doc, setDoc, deleteDoc } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js");
