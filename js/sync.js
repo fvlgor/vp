@@ -79,6 +79,28 @@ const chanSnaps = await getDocs(inactiveChannelsQuery);
     } catch (e) {}
 }
 
+export async function getCloudCollectionCounts() {
+    if (!isCloudActive || !firestoreDb) {
+        return { mode: 'Local Mode', events: 'N/A', accounts: 'N/A', channels: 'N/A' };
+    }
+    try {
+        const { collection, getCountFromServer } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js");
+        const [evSnap, accSnap, chSnap] = await Promise.all([
+            getCountFromServer(collection(firestoreDb, "vp_events")),
+            getCountFromServer(collection(firestoreDb, "vp_accounts")),
+            getCountFromServer(collection(firestoreDb, "vp_channels"))
+        ]);
+        return {
+            mode: 'Cloud Firestore',
+            events: evSnap.data().count,
+            accounts: accSnap.data().count,
+            channels: chSnap.data().count
+        };
+    } catch (e) {
+        return { mode: 'Error', events: 'Err', accounts: 'Err', channels: 'Err' };
+    }
+}
+
 export async function broadcastEvent(payload) {
     bc.postMessage(payload);
 
