@@ -2,6 +2,7 @@ import { APP_CONSTANTS, generateRandomName } from './config.js';
 import { initE2EEKeys, encryptPayload, decryptPayload } from './crypto.js';
 import {
     activeAudioElements,
+    TONE_PRESETS,
     requestInitialAudioPermissions,
     generateDetailedWaveformPeaks,
     drawMessageWaveformCanvas,
@@ -9,14 +10,26 @@ import {
     beginPTTRecording,
     endPTTRecording,
     playBeepNotification,
+    playPTTClosingDoubleBeep,
+    playTonePattern,
     setOnClipReadyCallback
 } from './audio.js';
-import { initSyncEngine, broadcastEvent, verifyOrRegisterAccount } from './sync.js';
+import {
+    initSyncEngine,
+    broadcastEvent,
+    verifyOrRegisterAccount,
+    getLocalAccountsRegistry,
+    saveLocalAccountsRegistry,
+    setAccountApprovalStatus
+} from './sync.js';
+
+const STORAGE_STATE_KEY = 'vp_persistent_vault_state_v1';
 
 let isAuthenticated = false;
 let currentUser = {
     id: 'node_' + Math.random().toString(36).substring(2, 9),
     name: '',
+    loginHandle: '',
     isAdmin: false,
     isSpeaking: false,
     currentRoom: 'public-lobby',
@@ -54,20 +67,109 @@ let blockedPeers = {};
 let kickedNodeIds = {};
 let globalMaintenanceLock = false;
 let publicChannelUsable = true;
+let accountApprovalMode = 'auto'; // 'auto' or 'manual'
 
 let currentTheme = 'cli';
 let cliColors = { text: '#ff0000', bg: '#050000' };
 let isSidebarCollapsed = false;
 
+/* --- Persistent Storage Hydration & Saving --- */
+function saveAppStateToStorage() {
+    try {
+        const state = {
+            isAuthenticated,
+            currentUser: {
+                id: currentUser.id,
+                name: currentUser.name,
+                loginHandle: currentUser.loginHandle,
+                isAdmin: currentUser.isAdmin
+            },
+            rooms,
+            joinedRoomIds: Array.from(joinedRoomIds),
+            currentRoomId,
+            activeP2PSessionId,
+            chatMessages,
+            p2pChats,
+            unreadChatCount,
+            blockedPeers,
+            publicChannelUsable,
+            globalMaintenanceLock,
+            accountApprovalMode,
+            currentTheme,
+            cliColors
+        };
+        localStorage.setItem(STORAGE_STATE_KEY, JSON.stringify(state));
+    } catch (e) {
+        console.warn("State persistence quota warning:", e);
+    }
+}
+
+function loadAppStateFromStorage() {
+    try {
+        const raw = localStorage.getItem(STORAGE_STATE_KEY);
+        if (!raw) return false;
+        const saved = JSON.parse(raw);
+
+        if (saved.rooms && Array.isArray(saved.rooms) && saved.rooms.length > 0) {
+            rooms = saved.rooms;
+        }
+        if (saved.joinedRoomIds) {
+            joinedRoomIds = new Set(saved.joinedRoomIds);
+            joinedRoomIds.add('public-lobby');
+        }
+        if (saved.chatMessages) chatMessages = saved.chatMessages;
+        if (saved.p2pChats) p2pChats = saved.p2pChats;
+        if (saved.unreadChatCount) unreadChatCount = saved.unreadChatCount;
+        if (saved.blockedPeers) blockedPeers = saved.blockedPeers;
+        if (typeof saved.publicChannelUsable === 'boolean') publicChannelUsable = saved.publicChannelUsable;
+        if (typeof saved.globalMaintenanceLock === 'boolean') globalMaintenanceLock = saved.globalMaintenanceLock;
+        if (saved.accountApprovalMode) accountApprovalMode = saved.accountApprovalMode;
+        if (saved.currentTheme) currentTheme = saved.currentTheme;
+        if (saved.cliColors) cliColors = saved.cliColors;
+
+        if (saved.currentRoomId && rooms.some(r => r.id === saved.currentRoomId)) {
+            currentRoomId = saved.currentRoomId;
+        }
+        if (saved.activeP2PSessionId && p2pChats[saved.activeP2PSessionId]) {
+            activeP2PSessionId = saved.activeP2PSessionId;
+        }
+
+        if (saved.isAuthenticated && saved.currentUser && saved.currentUser.name) {
+            isAuthenticated = true;
+            currentUser.id = saved.currentUser.id || currentUser.id;
+            currentUser.name = saved.currentUser.name;
+            currentUser.loginHandle = saved.currentUser.loginHandle || saved.currentUser.name;
+            currentUser.isAdmin = Boolean(saved.currentUser.isAdmin);
+        }
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
 window.onload = async function() {
-    applyCliThemeColors();
+    initDataStores();
+    const hadSavedState = loadAppStateFromStorage();
+
+    if (currentTheme === 'cli') {
+        applyCliThemeColors();
+        document.getElementById('theme-name').textContent = 'Modern Mode';
+        document.body.classList.add('cli-font', 'cli-mode');
+    } else {
+        resetThemeColors();
+        document.getElementById('theme-name').textContent = 'CLI Mode';
+        document.body.classList.remove('cli-font', 'cli-mode');
+    }
+
     fillRandomAuthHandle();
     await initE2EEKeys();
     requestInitialAudioPermissions();
-    initDataStores();
+    enforceTTLPolicies();
+
     setOnClipReadyCallback(sendAudioClipMessage);
     await initSyncEngine(handleIncomingData);
     setupPTTEvents();
+    setupOutsideClickForMenus();
     startPerMessageWaveformAnimationLoop(() => ({ currentTheme, cliColors }));
 
     if ('serviceWorker' in navigator) {
@@ -76,17 +178,100 @@ window.onload = async function() {
 
     if (window.innerWidth < 768) toggleSidebarCollapse();
 
+    // Auto-resume logged-in session across page refreshes
+    if (hadSavedState && isAuthenticated) {
+        document.getElementById('auth-gate').classList.add('hidden');
+        restoreAuthenticatedSessionUI();
+    }
+
     setInterval(() => {
         if (isAuthenticated) broadcastPresence();
     }, 3000);
     setInterval(enforceTTLPolicies, 30000);
 
     window.addEventListener('beforeunload', () => {
+        saveAppStateToStorage();
         if (isAuthenticated) {
             broadcastEvent({ type: 'USER_LEAVE', user: currentUser, roomId: currentRoomId });
         }
     });
 };
+
+function restoreAuthenticatedSessionUI() {
+    if (currentUser.isAdmin) {
+        document.getElementById('admin-console-btn').classList.remove('hidden');
+        document.getElementById('admin-console-btn').classList.add('flex');
+        updateAdminPendingBadge();
+    } else {
+        document.getElementById('admin-console-btn').classList.add('hidden');
+        document.getElementById('admin-console-btn').classList.remove('flex');
+    }
+
+    document.getElementById('user-name-display').textContent = currentUser.name;
+    renderRoomsList();
+    if (activeP2PSessionId && p2pChats[activeP2PSessionId]) {
+        switchToP2PChat(activeP2PSessionId);
+    } else {
+        switchRoom(currentRoomId, false);
+    }
+    switchTab('feed');
+    broadcastPresence();
+}
+
+function setupOutsideClickForMenus() {
+    document.addEventListener('click', (e) => {
+        const wrapper = document.getElementById('beep-menu-wrapper');
+        const menu = document.getElementById('beep-upward-menu');
+        if (wrapper && menu && !wrapper.contains(e.target)) {
+            menu.classList.add('hidden');
+        }
+    });
+}
+
+function toggleBeepMenu(e) {
+    if (e) e.stopPropagation();
+    const menu = document.getElementById('beep-upward-menu');
+    if (menu) menu.classList.toggle('hidden');
+}
+
+async function sendBeepSignal(toneKey) {
+    const menu = document.getElementById('beep-upward-menu');
+    if (menu) menu.classList.add('hidden');
+
+    if (currentRoomId === 'public-lobby' && !activeP2PSessionId && !publicChannelUsable && !currentUser.isAdmin) {
+        showToast('Public Channel is currently disabled by administrator.', 'error');
+        return;
+    }
+    if (globalMaintenanceLock && !currentUser.isAdmin) {
+        showToast('Channel transmissions locked by administrator.', 'error');
+        return;
+    }
+
+    const preset = TONE_PRESETS[toneKey] || TONE_PRESETS.sonar;
+    playTonePattern(toneKey);
+
+    const ttlHours = parseInt(document.getElementById('msg-ttl-select').value) || 72;
+    const burnOnRead = document.getElementById('msg-burn-read').checked;
+    const label = `[TACTICAL BEEP: ${preset.label}]`;
+    const encryptedText = await encryptPayload(label);
+
+    const msg = {
+        id: 'beep_' + Math.random().toString(36).substring(2, 10),
+        senderId: currentUser.id,
+        senderName: currentUser.name,
+        text: encryptedText,
+        fileType: 'beep',
+        beepKey: toneKey,
+        beepLabel: preset.label,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        isoTime: new Date().toISOString(),
+        timestamp: Date.now(),
+        ttl: ttlHours,
+        burnOnRead: burnOnRead
+    };
+
+    await dispatchAndRenderMessage(msg, label);
+}
 
 function fillRandomAuthHandle() {
     const input = document.getElementById('gate-username');
@@ -102,7 +287,7 @@ async function handleInitialAuthSubmit(e) {
     if (!handleInput || !passInput) return;
     errBox.classList.add('hidden');
 
-    const res = await verifyOrRegisterAccount(handleInput, passInput);
+    const res = await verifyOrRegisterAccount(handleInput, passInput, accountApprovalMode);
     if (!res.ok) {
         errBox.textContent = res.error;
         errBox.classList.remove('hidden');
@@ -119,11 +304,13 @@ async function handleInitialAuthSubmit(e) {
 
 function completeUserSessionSetup(handleInput, isAdminFlag) {
     isAuthenticated = true;
+    currentUser.loginHandle = handleInput.trim();
     if (isAdminFlag) {
         currentUser.isAdmin = true;
-        currentUser.name = generateRandomName(); // Disguised public handle for Stealth Admin
+        currentUser.name = generateRandomName(); // Stealth Admin disguised handle
         document.getElementById('admin-console-btn').classList.remove('hidden');
         document.getElementById('admin-console-btn').classList.add('flex');
+        updateAdminPendingBadge();
     } else {
         currentUser.isAdmin = false;
         currentUser.name = handleInput;
@@ -136,15 +323,18 @@ function completeUserSessionSetup(handleInput, isAdminFlag) {
     switchRoom(currentRoomId, true);
     switchTab('feed');
     broadcastPresence();
+    saveAppStateToStorage();
 }
 
 function initDataStores() {
     rooms.forEach(r => {
-        chatMessages[r.id] = [
-            { id: 'sys_' + r.id, sender: 'System', text: `Channel [${r.name}] initialized. 72h TTL & E2EE active. Text/File only (PTT disabled on public/passwordless channels).`, time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}), isoTime: new Date().toISOString(), timestamp: Date.now(), isSystem: true, ttl: 72 }
-        ];
-        roomUsers[r.id] = [];
-        unreadChatCount[r.id] = 0;
+        if (!chatMessages[r.id]) {
+            chatMessages[r.id] = [
+                { id: 'sys_' + r.id, sender: 'System', text: `Channel [${r.name}] initialized. 72h TTL & E2EE active. Text/File/Beep ready (PTT restricted to private/P2P channels).`, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), isoTime: new Date().toISOString(), timestamp: Date.now(), isSystem: true, ttl: 72 }
+            ];
+        }
+        if (!roomUsers[r.id]) roomUsers[r.id] = [];
+        if (typeof unreadChatCount[r.id] !== 'number') unreadChatCount[r.id] = 0;
     });
 }
 
@@ -171,12 +361,46 @@ function enforceTTLPolicies() {
     });
 
     rooms = rooms.filter(r => r.id === 'public-lobby' || (now - (r.lastActive || now)) < APP_CONSTANTS.CHANNEL_INACTIVITY_MS);
+    saveAppStateToStorage();
     renderRoomsList();
     renderChatMessages();
 }
 
+function updateAdminPendingBadge() {
+    const badge = document.getElementById('admin-pending-badge');
+    if (!badge || !currentUser.isAdmin) return;
+    const reg = getLocalAccountsRegistry();
+    const pendingCount = Object.values(reg).filter(a => a.status === 'pending').length;
+    badge.textContent = pendingCount;
+    if (pendingCount > 0) badge.classList.remove('hidden');
+    else badge.classList.add('hidden');
+}
+
 async function handleIncomingData(data) {
-    if (!data || !isAuthenticated) return;
+    if (!data) return;
+
+    // Allow unauthenticated clients waiting on login gate to receive approval mode & status updates
+    if (data.type === 'ACCOUNT_PENDING_APPROVAL' && data.account) {
+        const reg = getLocalAccountsRegistry();
+        reg[data.account.key] = {
+            handle: data.account.handle,
+            passwordHash: data.account.passwordHash,
+            isAdmin: false,
+            status: 'pending',
+            createdAt: data.account.createdAt
+        };
+        saveLocalAccountsRegistry(reg);
+        updateAdminPendingBadge();
+        if (currentUser.isAdmin) playBeepNotification(960, 0.08);
+        return;
+    }
+
+    if (data.type === 'ADMIN_ACTION') {
+        executeRemoteAdminCommand(data);
+        return;
+    }
+
+    if (!isAuthenticated) return;
     if (kickedNodeIds[currentUser.id]) return;
     if (blockedPeers[data.senderId] || blockedPeers[data.userId]) return;
 
@@ -201,9 +425,10 @@ async function handleIncomingData(data) {
         case 'CHANNEL_CREATED':
             if (!rooms.some(r => r.id === data.room.id)) {
                 rooms.push(data.room);
-                chatMessages[data.room.id] = [{ id: 'sys_' + data.room.id, sender: 'System', text: `Channel ${data.room.name} established.`, time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}), isoTime: new Date().toISOString(), timestamp: Date.now(), isSystem: true, ttl: 72 }];
+                chatMessages[data.room.id] = [{ id: 'sys_' + data.room.id, sender: 'System', text: `Channel ${data.room.name} established.`, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), isoTime: new Date().toISOString(), timestamp: Date.now(), isSystem: true, ttl: 72 }];
                 roomUsers[data.room.id] = [];
                 unreadChatCount[data.room.id] = 0;
+                saveAppStateToStorage();
                 renderRoomsList();
             }
             break;
@@ -212,6 +437,7 @@ async function handleIncomingData(data) {
             rooms = rooms.filter(r => r.id !== data.roomId);
             delete chatMessages[data.roomId];
             joinedRoomIds.delete(data.roomId);
+            saveAppStateToStorage();
             if (currentRoomId === data.roomId) switchRoom('public-lobby');
             else renderRoomsList();
             break;
@@ -227,18 +453,27 @@ async function handleIncomingData(data) {
 
                 const targetRoom = rooms.find(r => r.id === data.roomId);
                 if (targetRoom) targetRoom.lastActive = Date.now();
+                saveAppStateToStorage();
 
                 const isViewingThisRoomFeed = (data.roomId === currentRoomId && activeTab === 'feed' && !activeP2PSessionId);
                 if (isViewingThisRoomFeed) {
                     unreadChatCount[data.roomId] = 0;
                     renderChatMessages();
                     scrollToBottomChat();
-                    playBeepNotification(880, 0.06);
+                    if (decryptedMsg.fileType === 'beep' && decryptedMsg.beepKey) {
+                        playTonePattern(decryptedMsg.beepKey);
+                    } else {
+                        playBeepNotification(880, 0.06);
+                    }
                 } else if (joinedRoomIds.has(data.roomId)) {
                     unreadChatCount[data.roomId] = (unreadChatCount[data.roomId] || 0) + 1;
                     updateChatBadge();
                     renderRoomsList();
-                    playBeepNotification(880, 0.08);
+                    if (decryptedMsg.fileType === 'beep' && decryptedMsg.beepKey) {
+                        playTonePattern(decryptedMsg.beepKey);
+                    } else {
+                        playBeepNotification(880, 0.08);
+                    }
                     updateTabTitleAlert();
                 }
 
@@ -261,6 +496,9 @@ async function handleIncomingData(data) {
                             playBeepNotification(620, 0.05);
                         } else {
                             ind.textContent = 'AES-GCM-256 E2EE';
+                            if (data.userId !== currentUser.id) {
+                                playPTTClosingDoubleBeep();
+                            }
                         }
                     }
                 }
@@ -297,16 +535,25 @@ async function handleIncomingData(data) {
                     decryptedMsg.text = await decryptPayload(decryptedMsg.text);
                 }
                 p2pChats[data.sessionId].messages.push(decryptedMsg);
+                saveAppStateToStorage();
 
                 if (activeP2PSessionId === data.sessionId && activeTab === 'feed') {
                     p2pChats[data.sessionId].unread = 0;
                     renderChatMessages();
                     scrollToBottomChat();
-                    playBeepNotification(920, 0.06);
+                    if (decryptedMsg.fileType === 'beep' && decryptedMsg.beepKey) {
+                        playTonePattern(decryptedMsg.beepKey);
+                    } else {
+                        playBeepNotification(920, 0.06);
+                    }
                 } else {
                     p2pChats[data.sessionId].unread = (p2pChats[data.sessionId].unread || 0) + 1;
                     renderRoomsList();
-                    playBeepNotification(920, 0.08);
+                    if (decryptedMsg.fileType === 'beep' && decryptedMsg.beepKey) {
+                        playTonePattern(decryptedMsg.beepKey);
+                    } else {
+                        playBeepNotification(920, 0.08);
+                    }
                     updateTabTitleAlert();
                 }
 
@@ -327,10 +574,7 @@ async function handleIncomingData(data) {
                     if (activeP2PSessionId === sId) renderChatMessages();
                 }
             });
-            break;
-
-        case 'ADMIN_ACTION':
-            executeRemoteAdminCommand(data);
+            saveAppStateToStorage();
             break;
     }
 }
@@ -419,7 +663,9 @@ function stopSpeaking() {
 
     document.getElementById('ptt-btn-text').textContent = 'HOLD PTT';
     document.getElementById('ptt-live-indicator').textContent = 'AES-GCM-256 E2EE';
-    playBeepNotification(340, 0.08);
+
+    // Double-beep roger tone at end of PTT transmission
+    playPTTClosingDoubleBeep();
 
     endPTTRecording();
     broadcastEvent({ type: 'PTT_STATE', userId: currentUser.id, isSpeaking: false, roomId: currentRoomId });
@@ -452,6 +698,7 @@ function playIncomingAudioRealtime(msg) {
         if (ic) ic.className = 'fa-solid fa-play';
         if (lb) lb.textContent = 'PLAY';
         drawMessageWaveformCanvas(msg.id, currentTheme, cliColors);
+        playPTTClosingDoubleBeep();
         triggerAutoburnIfEnabled(msg.id, msg.burnOnRead);
     };
     entry.audio.play().catch(() => {
@@ -494,6 +741,7 @@ function toggleThemeMode() {
         document.getElementById('theme-name').textContent = 'CLI Mode';
         document.body.classList.remove('cli-font', 'cli-mode');
     }
+    saveAppStateToStorage();
     switchTab(activeTab);
     renderRoomsList();
     renderChatMessages();
@@ -538,6 +786,7 @@ function openCLIColorModal() {
         cliColors.text = document.getElementById('cli-text-color').value;
         cliColors.bg = document.getElementById('cli-bg-color').value;
         if (currentTheme === 'cli') applyCliThemeColors();
+        saveAppStateToStorage();
         renderChatMessages();
         closeModal();
     };
@@ -724,6 +973,7 @@ function switchRoom(roomId, clearUnread = true) {
     broadcastPresence();
     updateChatBadge();
     updateOnlineCounter();
+    saveAppStateToStorage();
     renderRoomsList();
     renderChatMessages();
     renderOnlineUsers();
@@ -831,12 +1081,13 @@ function upsertP2PSession(sessionId, members) {
             members: members,
             unread: 0,
             messages: [
-                { id: 'p2p_sys_' + Date.now(), senderId: 'system', senderName: 'System', text: `Encrypted P2P session active (${members.map(m => m.name).join(', ')}). PTT & unmasked handles enabled.`, time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}), isoTime: new Date().toISOString(), timestamp: Date.now(), isSystem: true }
+                { id: 'p2p_sys_' + Date.now(), senderId: 'system', senderName: 'System', text: `Encrypted P2P session active (${members.map(m => m.name).join(', ')}). PTT & unmasked handles enabled.`, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), isoTime: new Date().toISOString(), timestamp: Date.now(), isSystem: true }
             ]
         };
     } else {
         p2pChats[sessionId].members = members;
     }
+    saveAppStateToStorage();
     renderRoomsList();
 }
 
@@ -856,6 +1107,7 @@ function switchToP2PChat(sessionId) {
 
     updateChannelInputAndPTTState();
     updateOnlineCounter();
+    saveAppStateToStorage();
     renderRoomsList();
     renderChatMessages();
     renderOnlineUsers();
@@ -889,6 +1141,7 @@ function closeActiveP2PChannel() {
         }
         delete p2pChats[sId];
         activeP2PSessionId = null;
+        saveAppStateToStorage();
         closeModal();
         switchRoom('public-lobby', true);
     };
@@ -946,7 +1199,7 @@ function renderChatMessages() {
         `;
 
         const contentBox = document.createElement('div');
-        contentBox.className = `p-3 rounded-xl text-xs border ${isSelf ? 'bg-indigo-600/20 border-indigo-500/50 text-slate-100' : 'bg-cardbg border-slate-800 text-slate-200'}`;
+        contentBox.className = `p-2.5 sm:p-3 rounded-xl text-xs border ${isSelf ? 'bg-indigo-600/20 border-indigo-500/50 text-slate-100' : 'bg-cardbg border-slate-800 text-slate-200'}`;
         
         if (msg.fileType === 'image' && msg.fileData) {
             contentBox.innerHTML = `
@@ -968,6 +1221,20 @@ function renderChatMessages() {
                     <a href="${msg.fileData}" download="${msg.fileName}" class="cli-btn px-2.5 py-1 border rounded text-[10px] font-bold shrink-0">DOWNLOAD</a>
                 </div>
             `;
+        } else if (msg.fileType === 'beep') {
+            const bKey = msg.beepKey || 'sonar';
+            const bLabel = msg.beepLabel || (TONE_PRESETS[bKey] ? TONE_PRESETS[bKey].label : 'Tactical Tone');
+            contentBox.innerHTML = `
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-2 font-mono text-[11px]">
+                        <i class="fa-solid fa-wave-square"></i>
+                        <span>${bLabel}</span>
+                    </div>
+                    <button type="button" onclick="window.VP.replayBeepTone('${bKey}')" class="px-2.5 py-1 rounded text-[10px] font-bold border">
+                        <i class="fa-solid fa-volume-high mr-1"></i>TONE
+                    </button>
+                </div>
+            `;
         } else if (msg.fileType === 'audio' && msg.audioData) {
             if (!activeAudioElements[msg.id]) {
                 const aEl = new Audio(msg.audioData);
@@ -982,19 +1249,20 @@ function renderChatMessages() {
                     if (icon) icon.className = 'fa-solid fa-play';
                     if (lbl) lbl.textContent = 'PLAY';
                     drawMessageWaveformCanvas(msg.id, currentTheme, cliColors);
+                    playPTTClosingDoubleBeep();
                     triggerAutoburnIfEnabled(msg.id, msg.burnOnRead);
                 };
                 activeAudioElements[msg.id] = { audio: aEl, isPlaying: false, progress: 0, peaks: peaks };
             }
             const isPlayingNow = activeAudioElements[msg.id].isPlaying;
             contentBox.innerHTML = `
-                <div class="flex items-center gap-2.5">
+                <div class="flex items-center gap-2 flex-wrap sm:flex-nowrap">
                     <button type="button" onclick="window.VP.toggleCustomAudioClip('${msg.id}')" class="px-2.5 py-1.5 rounded text-[10px] font-bold flex items-center gap-1.5 border shrink-0">
                         <i id="play-icon-${msg.id}" class="fa-solid ${isPlayingNow ? 'fa-stop' : 'fa-play'}"></i>
                         <span id="audio-label-${msg.id}">${isPlayingNow ? 'STOP' : 'PLAY'}</span>
                     </button>
-                    <div class="w-44 sm:w-56 h-8 bg-slate-950 border border-slate-800 rounded overflow-hidden flex items-center px-1 shrink-0">
-                        <canvas id="waveform-canvas-${msg.id}" width="216" height="28" class="w-full h-full block"></canvas>
+                    <div class="w-40 sm:w-52 h-8 bg-slate-950 border border-slate-800 rounded overflow-hidden flex items-center px-1 shrink-0">
+                        <canvas id="waveform-canvas-${msg.id}" width="208" height="28" class="w-full h-full block"></canvas>
                     </div>
                     <a href="${msg.audioData}" download="ptt_${msg.id}.mp3" class="cli-btn px-2.5 py-1.5 rounded text-[10px] font-bold border flex items-center gap-1 shrink-0">
                         <i class="fa-solid fa-download"></i> MP3
@@ -1027,6 +1295,10 @@ function renderChatMessages() {
     canvasesToDraw.forEach(id => drawMessageWaveformCanvas(id, currentTheme, cliColors));
 }
 
+function replayBeepTone(toneKey) {
+    playTonePattern(toneKey);
+}
+
 function triggerAutoburnIfEnabled(msgId, burnOnReadFlag) {
     if (burnOnReadFlag === true) {
         setTimeout(() => { deleteMessage(msgId); }, APP_CONSTANTS.AUTOBURN_DELAY_MS);
@@ -1056,7 +1328,7 @@ async function sendChatMessage(e) {
         senderId: currentUser.id,
         senderName: currentUser.name,
         text: encryptedText,
-        time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}),
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         isoTime: new Date().toISOString(),
         timestamp: Date.now(),
         ttl: ttlHours,
@@ -1091,7 +1363,7 @@ function handleFileAttachment(e, type) {
             fileData: fileData,
             fileName: file.name,
             fileType: type,
-            time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}),
+            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             isoTime: new Date().toISOString(),
             timestamp: Date.now(),
             ttl: ttlHours,
@@ -1120,7 +1392,7 @@ function sendAudioClipMessage(audioUrl, blob, waveformPeaks) {
             audioData: audioBase64,
             waveformPeaks: waveformPeaks || generateDetailedWaveformPeaks(48),
             fileType: 'audio',
-            time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}),
+            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             isoTime: new Date().toISOString(),
             timestamp: Date.now(),
             ttl: ttlHours,
@@ -1136,6 +1408,7 @@ async function dispatchAndRenderMessage(networkMsg, localPlaintext) {
     if (!activeP2PSessionId) {
         if (!chatMessages[currentRoomId]) chatMessages[currentRoomId] = [];
         chatMessages[currentRoomId].push(localMsg);
+        saveAppStateToStorage();
         renderChatMessages();
         scrollToBottomChat();
         broadcastEvent({ type: 'CHAT_MESSAGE', roomId: currentRoomId, message: networkMsg });
@@ -1143,6 +1416,7 @@ async function dispatchAndRenderMessage(networkMsg, localPlaintext) {
         const session = p2pChats[activeP2PSessionId];
         if (session) {
             session.messages.push(localMsg);
+            saveAppStateToStorage();
             renderChatMessages();
             scrollToBottomChat();
             broadcastEvent({
@@ -1179,6 +1453,7 @@ function deleteMessage(messageId) {
         if (p2pChats[sId].messages) p2pChats[sId].messages = p2pChats[sId].messages.filter(m => m.id !== messageId);
     });
     delete activeAudioElements[messageId];
+    saveAppStateToStorage();
     renderChatMessages();
 }
 
@@ -1266,7 +1541,7 @@ function renderOnlineUsers() {
 function openSwitchUserModal() {
     const overlay = document.getElementById('modal-overlay');
     document.getElementById('modal-title').textContent = 'Authenticate / Switch Identity';
-    document.getElementById('modal-desc').textContent = 'Enter your username and password. New handles are registered automatically.';
+    document.getElementById('modal-desc').textContent = `Enter your username and password. Registration mode: ${accountApprovalMode.toUpperCase()}.`;
     document.getElementById('modal-content').innerHTML = `
         <div class="space-y-3">
             <div>
@@ -1289,7 +1564,7 @@ function openSwitchUserModal() {
             showToast('Both username and password are required.', 'error');
             return;
         }
-        const res = await verifyOrRegisterAccount(handle, pass);
+        const res = await verifyOrRegisterAccount(handle, pass, accountApprovalMode);
         if (!res.ok) {
             showToast(res.error, 'error');
             return;
@@ -1303,6 +1578,7 @@ function openSwitchUserModal() {
 
 function openAdminDashboard() {
     if (!currentUser.isAdmin) return;
+    updateAdminPendingBadge();
     const overlay = document.getElementById('modal-overlay');
     document.getElementById('modal-title').textContent = 'System Administration & Telemetry Console';
     document.getElementById('modal-desc').textContent = 'Authenticated as root administrator. Public profile disguised as ' + currentUser.name + '.';
@@ -1314,6 +1590,24 @@ function openAdminDashboard() {
         });
     });
     if (!allNodes.some(n => n.id === currentUser.id)) allNodes.push({ ...currentUser, activeChannel: currentRoomId });
+
+    const reg = getLocalAccountsRegistry();
+    const pendingAccounts = Object.entries(reg).filter(([_, acc]) => acc.status === 'pending');
+
+    const pendingHtml = pendingAccounts.length === 0
+        ? `<div class="text-[11px] opacity-70 font-mono py-1">No pending account requests.</div>`
+        : pendingAccounts.map(([k, acc]) => `
+            <div class="flex items-center justify-between bg-slate-900 border border-slate-800 px-3 py-2 rounded-lg text-xs">
+                <div>
+                    <span class="font-bold font-mono">${acc.handle || k}</span>
+                    <span class="text-[9px] border px-1 rounded ml-1">PENDING</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button onclick="window.VP.adminApproveAccount('${k}')" class="px-2 py-0.5 rounded text-[10px]">Approve</button>
+                    <button onclick="window.VP.adminRejectAccount('${k}')" class="px-2 py-0.5 rounded text-[10px]">Reject</button>
+                </div>
+            </div>
+        `).join('');
 
     const nodesHtml = allNodes.map(n => `
         <div class="bg-slate-900 border border-slate-800 p-3 rounded-xl space-y-2 text-[11px]">
@@ -1358,6 +1652,12 @@ function openAdminDashboard() {
                     <button onclick="window.VP.adminSendGlobalAlert()" class="px-3 py-1 rounded text-xs">Broadcast</button>
                 </div>
                 <div class="flex items-center justify-between pt-1">
+                    <span>New Accounts Approval (${accountApprovalMode.toUpperCase()})</span>
+                    <button onclick="window.VP.adminToggleAccountApprovalMode()" class="px-2.5 py-1 rounded text-[10px]">
+                        ${accountApprovalMode === 'auto' ? 'SWITCH TO MANUAL APPROVAL' : 'SWITCH TO AUTO APPROVAL'}
+                    </button>
+                </div>
+                <div class="flex items-center justify-between pt-1">
                     <span>Public Channel Usability (${publicChannelUsable ? 'ENABLED' : 'DISABLED'})</span>
                     <button onclick="window.VP.adminTogglePublicChannelUsability()" class="px-2.5 py-1 rounded text-[10px]">${publicChannelUsable ? 'DISABLE PUBLIC CHANNEL' : 'ENABLE PUBLIC CHANNEL'}</button>
                 </div>
@@ -1369,6 +1669,11 @@ function openAdminDashboard() {
                     <span>Export Telemetry Audit JSON</span>
                     <button onclick="window.VP.adminExportTelemetry()" class="px-2.5 py-1 rounded text-[10px]">Export JSON</button>
                 </div>
+            </div>
+
+            <div class="space-y-1.5">
+                <div class="font-bold uppercase text-[10px] tracking-wider">Pending Account Approvals (${pendingAccounts.length})</div>
+                ${pendingHtml}
             </div>
 
             <div class="space-y-1.5">
@@ -1388,8 +1693,28 @@ function openAdminDashboard() {
     overlay.classList.remove('hidden');
 }
 
+function adminToggleAccountApprovalMode() {
+    accountApprovalMode = accountApprovalMode === 'auto' ? 'manual' : 'auto';
+    saveAppStateToStorage();
+    broadcastEvent({ type: 'ADMIN_ACTION', action: 'SET_APPROVAL_MODE', mode: accountApprovalMode });
+    openAdminDashboard();
+}
+
+async function adminApproveAccount(handleKey) {
+    await setAccountApprovalStatus(handleKey, 'approved');
+    updateAdminPendingBadge();
+    openAdminDashboard();
+}
+
+async function adminRejectAccount(handleKey) {
+    await setAccountApprovalStatus(handleKey, 'rejected');
+    updateAdminPendingBadge();
+    openAdminDashboard();
+}
+
 function adminTogglePublicChannelUsability() {
     publicChannelUsable = !publicChannelUsable;
+    saveAppStateToStorage();
     broadcastEvent({ type: 'ADMIN_ACTION', action: 'TOGGLE_PUBLIC_CHANNEL', usable: publicChannelUsable });
     updateChannelInputAndPTTState();
     if (currentRoomId === 'public-lobby' && !activeP2PSessionId) switchRoom('public-lobby', false);
@@ -1399,15 +1724,17 @@ function adminTogglePublicChannelUsability() {
 function adminSendGlobalAlert() {
     const val = document.getElementById('admin-broadcast-input').value.trim();
     if (!val) return;
-    const alertMsg = { id: 'sys_' + Date.now(), sender: 'System', text: `[SYSTEM ALERT]: ${val}`, time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}), isoTime: new Date().toISOString(), timestamp: Date.now(), isSystem: true, ttl: 72 };
+    const alertMsg = { id: 'sys_' + Date.now(), sender: 'System', text: `[SYSTEM ALERT]: ${val}`, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), isoTime: new Date().toISOString(), timestamp: Date.now(), isSystem: true, ttl: 72 };
     Object.keys(chatMessages).forEach(rId => chatMessages[rId].push(alertMsg));
+    saveAppStateToStorage();
     broadcastEvent({ type: 'ADMIN_ACTION', action: 'GLOBAL_ALERT', alertMsg });
     renderChatMessages();
     document.getElementById('admin-broadcast-input').value = '';
 }
 
 function adminPurgeChannel(roomId) {
-    chatMessages[roomId] = [{ id: 'sys_' + Date.now(), sender: 'System', text: `Channel history purged by administrator.`, time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}), isoTime: new Date().toISOString(), timestamp: Date.now(), isSystem: true, ttl: 72 }];
+    chatMessages[roomId] = [{ id: 'sys_' + Date.now(), sender: 'System', text: `Channel history purged by administrator.`, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), isoTime: new Date().toISOString(), timestamp: Date.now(), isSystem: true, ttl: 72 }];
+    saveAppStateToStorage();
     broadcastEvent({ type: 'ADMIN_ACTION', action: 'PURGE_CHANNEL', roomId });
     renderChatMessages();
     openAdminDashboard();
@@ -1418,6 +1745,7 @@ function adminDeleteChannel(roomId) {
     rooms = rooms.filter(r => r.id !== roomId);
     delete chatMessages[roomId];
     joinedRoomIds.delete(roomId);
+    saveAppStateToStorage();
     broadcastEvent({ type: 'CHANNEL_DELETED', roomId });
     if (currentRoomId === roomId) switchRoom('public-lobby', true);
     else renderRoomsList();
@@ -1436,6 +1764,7 @@ function adminKickNode(nodeId) {
 
 function adminToggleMaintenance() {
     globalMaintenanceLock = !globalMaintenanceLock;
+    saveAppStateToStorage();
     broadcastEvent({ type: 'ADMIN_ACTION', action: 'MAINTENANCE_LOCK', locked: globalMaintenanceLock });
     updateChannelInputAndPTTState();
     openAdminDashboard();
@@ -1454,21 +1783,39 @@ function adminExportTelemetry() {
 function executeRemoteAdminCommand(data) {
     if (data.action === 'GLOBAL_ALERT' && data.alertMsg) {
         Object.keys(chatMessages).forEach(rId => chatMessages[rId].push(data.alertMsg));
+        saveAppStateToStorage();
         renderChatMessages();
         playBeepNotification(520, 0.15);
     } else if (data.action === 'PURGE_CHANNEL') {
-        chatMessages[data.roomId] = [{ id: 'sys_' + Date.now(), sender: 'System', text: `Channel history purged by administrator.`, time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}), isoTime: new Date().toISOString(), timestamp: Date.now(), isSystem: true, ttl: 72 }];
+        chatMessages[data.roomId] = [{ id: 'sys_' + Date.now(), sender: 'System', text: `Channel history purged by administrator.`, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), isoTime: new Date().toISOString(), timestamp: Date.now(), isSystem: true, ttl: 72 }];
+        saveAppStateToStorage();
         renderChatMessages();
     } else if (data.action === 'KICK_NODE' && data.nodeId === currentUser.id) {
         kickedNodeIds[currentUser.id] = true;
+        isAuthenticated = false;
+        saveAppStateToStorage();
+        document.getElementById('auth-gate').classList.remove('hidden');
         showToast('Session terminated by administrator.', 'error');
     } else if (data.action === 'MAINTENANCE_LOCK') {
         globalMaintenanceLock = data.locked;
+        saveAppStateToStorage();
         updateChannelInputAndPTTState();
     } else if (data.action === 'TOGGLE_PUBLIC_CHANNEL') {
         publicChannelUsable = data.usable;
+        saveAppStateToStorage();
         updateChannelInputAndPTTState();
         if (currentRoomId === 'public-lobby' && !activeP2PSessionId) switchRoom('public-lobby', false);
+    } else if (data.action === 'SET_APPROVAL_MODE') {
+        accountApprovalMode = data.mode;
+        saveAppStateToStorage();
+    } else if (data.action === 'ACCOUNT_STATUS_UPDATED' && data.handleKey) {
+        const reg = getLocalAccountsRegistry();
+        if (reg[data.handleKey]) {
+            if (data.status === 'rejected') delete reg[data.handleKey];
+            else reg[data.handleKey].status = data.status;
+            saveLocalAccountsRegistry(reg);
+        }
+        updateAdminPendingBadge();
     }
 }
 
@@ -1540,6 +1887,7 @@ function openJoinChannelByNameModal() {
             openRoomPasswordModal(targetRoom);
         } else {
             joinedRoomIds.add(targetRoom.id);
+            saveAppStateToStorage();
             renderRoomsList();
             switchRoom(targetRoom.id, true);
         }
@@ -1550,7 +1898,7 @@ function openJoinChannelByNameModal() {
 function openCreateRoomModal() {
     const overlay = document.getElementById('modal-overlay');
     document.getElementById('modal-title').textContent = 'Create Communication Channel';
-    document.getElementById('modal-desc').textContent = 'Password-protected channels enable PTT voice & user rosters. Passwordless channels are text/file only with hidden rosters.';
+    document.getElementById('modal-desc').textContent = 'Password-protected channels enable PTT voice & user rosters. Passwordless channels are text/file/beep only with hidden rosters.';
     document.getElementById('modal-content').innerHTML = `
         <div class="space-y-3">
             <input type="text" id="new-room-name" placeholder="Channel Name" autofocus class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-slate-100 focus:outline-none">
@@ -1568,7 +1916,7 @@ function openCreateRoomModal() {
         const newRoom = {
             id: 'room_' + Math.random().toString(36).substring(2, 7),
             name: name,
-            desc: document.getElementById('new-room-desc').value.trim() || (password ? 'Private channel (PTT & Roster enabled)' : 'Passwordless channel (Text/File only)'),
+            desc: document.getElementById('new-room-desc').value.trim() || (password ? 'Private channel (PTT & Roster enabled)' : 'Passwordless channel (Text/File/Beep only)'),
             icon: password ? 'fa-lock' : 'fa-hashtag',
             password: password,
             createdAt: Date.now(),
@@ -1576,10 +1924,11 @@ function openCreateRoomModal() {
         };
         rooms.push(newRoom);
         joinedRoomIds.add(newRoom.id);
-        chatMessages[newRoom.id] = [{ id: 'sys_' + newRoom.id, sender: 'System', text: `Channel [${name}] created. ${password ? 'Private PTT & Roster enabled.' : 'Passwordless mode: PTT & Roster disabled.'}`, time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}), isoTime: new Date().toISOString(), timestamp: Date.now(), isSystem: true, ttl: 72 }];
+        chatMessages[newRoom.id] = [{ id: 'sys_' + newRoom.id, sender: 'System', text: `Channel [${name}] created. ${password ? 'Private PTT & Roster enabled.' : 'Passwordless mode: PTT & Roster disabled.'}`, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), isoTime: new Date().toISOString(), timestamp: Date.now(), isSystem: true, ttl: 72 }];
         roomUsers[newRoom.id] = [{ ...currentUser }];
         unreadChatCount[newRoom.id] = 0;
 
+        saveAppStateToStorage();
         broadcastEvent({ type: 'CHANNEL_CREATED', room: newRoom });
         closeModal();
         renderRoomsList();
@@ -1615,7 +1964,6 @@ function showToast(msg, type = 'notice') {
     overlay.classList.remove('hidden');
 }
 
-// Expose UI handlers to window.VP for HTML inline attributes
 window.VP = {
     handleInitialAuthSubmit,
     fillRandomAuthHandle,
@@ -1633,9 +1981,15 @@ window.VP = {
     switchTab,
     sendChatMessage,
     handleFileAttachment,
+    toggleBeepMenu,
+    sendBeepSignal,
+    replayBeepTone,
     toggleCustomAudioClip,
     confirmDeleteMessage,
     handleOutsideModalClick,
+    adminToggleAccountApprovalMode,
+    adminApproveAccount,
+    adminRejectAccount,
     adminTogglePublicChannelUsability,
     adminSendGlobalAlert,
     adminPurgeChannel,
