@@ -1,5 +1,13 @@
 export const activeAudioElements = {};
 
+export const TONE_PRESETS = {
+    sonar: { label: 'Sonar Ping (880Hz)', notes: [{ f: 880, d: 0.16, gap: 0 }] },
+    double: { label: 'Tactical Double (1040Hz)', notes: [{ f: 1040, d: 0.08, gap: 0.06 }, { f: 1040, d: 0.1, gap: 0 }] },
+    alert: { label: 'Urgent Hi-Lo Siren', notes: [{ f: 1200, d: 0.11, gap: 0.03 }, { f: 680, d: 0.14, gap: 0.03 }, { f: 1200, d: 0.12, gap: 0 }] },
+    ack: { label: 'Roger Tri-Chirp', notes: [{ f: 740, d: 0.06, gap: 0.03 }, { f: 980, d: 0.06, gap: 0.03 }, { f: 1320, d: 0.1, gap: 0 }] },
+    low: { label: 'Sub-Bass Pulse (320Hz)', notes: [{ f: 320, d: 0.22, gap: 0 }] }
+};
+
 let audioCtx = null;
 let analyser = null;
 let micStream = null;
@@ -13,14 +21,24 @@ export function setOnClipReadyCallback(cb) {
     onClipReadyCallback = cb;
 }
 
+function getOrCreateAudioContext() {
+    if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+}
+
 export async function requestInitialAudioPermissions() {
     if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
         try {
             micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-            analyser = audioCtx.createAnalyser();
+            const ctx = getOrCreateAudioContext();
+            analyser = ctx.createAnalyser();
             analyser.fftSize = 128;
-            const source = audioCtx.createMediaStreamSource(micStream);
+            const source = ctx.createMediaStreamSource(micStream);
             source.connect(analyser);
 
             mediaRecorder = new MediaRecorder(micStream);
@@ -41,8 +59,57 @@ export async function requestInitialAudioPermissions() {
         }
     }
     document.addEventListener('click', () => {
-        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+        getOrCreateAudioContext();
     }, { once: true });
+}
+
+// Double-Beep ("beep-beep") Roger Tone at the end of PTT Transmission
+export function playPTTClosingDoubleBeep() {
+    const toggle = document.getElementById('audio-beeps-toggle');
+    if (toggle && !toggle.checked) return;
+    try {
+        const ctx = getOrCreateAudioContext();
+        const now = ctx.currentTime;
+        const freqs = [1120, 1120];
+        freqs.forEach((f, idx) => {
+            const start = now + idx * 0.11;
+            const dur = 0.065;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, start);
+            gain.gain.setValueAtTime(0.08, start);
+            gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(start);
+            osc.stop(start + dur);
+        });
+    } catch (e) {}
+}
+
+// Play any of the 5 Tactical Beep Menu Presets
+export function playTonePattern(toneKey) {
+    const toggle = document.getElementById('audio-beeps-toggle');
+    if (toggle && !toggle.checked) return;
+    const preset = TONE_PRESETS[toneKey] || TONE_PRESETS.sonar;
+    try {
+        const ctx = getOrCreateAudioContext();
+        let cursor = ctx.currentTime;
+        preset.notes.forEach(n => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(n.f, cursor);
+            gain.gain.setValueAtTime(0.09, cursor);
+            gain.gain.exponentialRampToValueAtTime(0.0001, cursor + n.d);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(cursor);
+            osc.stop(cursor + n.d);
+            cursor += n.d + (n.gap || 0.03);
+        });
+    } catch (e) {}
 }
 
 export function generateDetailedWaveformPeaks(seedCount = 48) {
@@ -202,7 +269,7 @@ export function playBeepNotification(freq = 800, duration = 0.07) {
     const toggle = document.getElementById('audio-beeps-toggle');
     if (toggle && !toggle.checked) return;
     try {
-        const ctx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        const ctx = getOrCreateAudioContext();
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
