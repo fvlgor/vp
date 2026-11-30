@@ -18,9 +18,10 @@ import {
     initSyncEngine,
     broadcastEvent,
     verifyOrRegisterAccount,
-    getLocalAccountsRegistry,
+getLocalAccountsRegistry,
     saveLocalAccountsRegistry,
-    setAccountApprovalStatus
+    setAccountApprovalStatus,
+    getCloudCollectionCounts
 } from './sync.js';
 
 const STORAGE_STATE_KEY = 'vp_persistent_vault_state_v1';
@@ -1643,8 +1644,29 @@ function openAdminDashboard() {
         </div>
     `).join('');
 
-    document.getElementById('modal-content').innerHTML = `
+document.getElementById('modal-content').innerHTML = `
         <div class="max-h-[400px] overflow-y-auto space-y-4 pr-1 text-xs">
+            <div class="p-3 border border-slate-800 rounded-xl space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="font-bold uppercase text-[10px] tracking-wider">Firestore Database Telemetry</span>
+                    <button onclick="window.VP.refreshAdminDbStats()" class="px-2 py-0.5 rounded text-[10px]">Refresh Counts</button>
+                </div>
+                <div class="grid grid-cols-3 gap-2 text-center font-mono pt-1">
+                    <div class="bg-slate-950 border border-slate-800 p-2 rounded">
+                        <div class="text-[9px] opacity-70">vp_events</div>
+                        <div id="stat-vp-events" class="text-sm font-bold mt-0.5">...</div>
+                    </div>
+                    <div class="bg-slate-950 border border-slate-800 p-2 rounded">
+                        <div class="text-[9px] opacity-70">vp_accounts</div>
+                        <div id="stat-vp-accounts" class="text-sm font-bold mt-0.5">...</div>
+                    </div>
+                    <div class="bg-slate-950 border border-slate-800 p-2 rounded">
+                        <div class="text-[9px] opacity-70">vp_channels</div>
+                        <div id="stat-vp-channels" class="text-sm font-bold mt-0.5">...</div>
+                    </div>
+                </div>
+            </div>
+
             <div class="p-3 border border-slate-800 rounded-xl space-y-2.5">
                 <div class="font-bold uppercase text-[10px] tracking-wider">Global Platform Controls</div>
                 <div class="flex gap-2">
@@ -1687,10 +1709,27 @@ function openAdminDashboard() {
             </div>
         </div>
     `;
-    document.getElementById('modal-cancel').classList.add('hidden');
+document.getElementById('modal-cancel').classList.add('hidden');
     document.getElementById('modal-confirm').textContent = 'Close Console';
     document.getElementById('modal-confirm').onclick = closeModal;
     overlay.classList.remove('hidden');
+    refreshAdminDbStats();
+}
+
+async function refreshAdminDbStats() {
+    const evEl = document.getElementById('stat-vp-events');
+    const accEl = document.getElementById('stat-vp-accounts');
+    const chEl = document.getElementById('stat-vp-channels');
+    if (!evEl || !accEl || !chEl) return;
+
+    evEl.textContent = '...';
+    accEl.textContent = '...';
+    chEl.textContent = '...';
+
+    const stats = await getCloudCollectionCounts();
+    evEl.textContent = stats.events;
+    accEl.textContent = stats.accounts;
+    chEl.textContent = stats.channels;
 }
 
 function adminToggleAccountApprovalMode() {
@@ -1985,8 +2024,9 @@ window.VP = {
     sendBeepSignal,
     replayBeepTone,
     toggleCustomAudioClip,
-    confirmDeleteMessage,
+confirmDeleteMessage,
     handleOutsideModalClick,
+    refreshAdminDbStats,
     adminToggleAccountApprovalMode,
     adminApproveAccount,
     adminRejectAccount,
