@@ -127,24 +127,26 @@ export async function purgeExpiredCloudRecords() {
 }
 
 export async function getCloudCollectionCounts() {
+    const localReg = getLocalAccountsRegistry();
+    const localAccCount = Object.keys(localReg).length;
     if (!isCloudActive || !firestoreDb) {
-        return { mode: 'Local Mode', events: 'N/A', accounts: 'N/A', channels: 'N/A' };
+        return { mode: 'Local Mode', events: 0, accounts: localAccCount, channels: 1 };
     }
     try {
-        const { collection, getCountFromServer } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js");
+        const { collection, getDocs } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js");
         const [evSnap, accSnap, chSnap] = await Promise.all([
-            getCountFromServer(collection(firestoreDb, "vp_events")),
-            getCountFromServer(collection(firestoreDb, "vp_accounts")),
-            getCountFromServer(collection(firestoreDb, "vp_channels"))
+            getDocs(collection(firestoreDb, "vp_events")),
+            getDocs(collection(firestoreDb, "vp_accounts")),
+            getDocs(collection(firestoreDb, "vp_channels"))
         ]);
         return {
             mode: 'Cloud Firestore',
-            events: evSnap.data().count,
-            accounts: accSnap.data().count,
-            channels: chSnap.data().count
+            events: evSnap.size,
+            accounts: accSnap.size,
+            channels: chSnap.size
         };
     } catch (e) {
-        return { mode: 'Error', events: 'Err', accounts: 'Err', channels: 'Err' };
+        return { mode: 'Local Fallback', events: 0, accounts: localAccCount, channels: 1 };
     }
 }
 
