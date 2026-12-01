@@ -18,7 +18,7 @@ import {
     initSyncEngine,
     broadcastEvent,
     verifyOrRegisterAccount,
-getLocalAccountsRegistry,
+    getLocalAccountsRegistry,
     saveLocalAccountsRegistry,
     setAccountApprovalStatus,
     getCloudCollectionCounts
@@ -27,6 +27,7 @@ getLocalAccountsRegistry,
 const STORAGE_STATE_KEY = 'vp_persistent_vault_state_v1';
 
 let isAuthenticated = false;
+let pendingUserHandle = null;
 let currentUser = {
     id: 'node_' + Math.random().toString(36).substring(2, 9),
     name: '',
@@ -68,11 +69,43 @@ let blockedPeers = {};
 let kickedNodeIds = {};
 let globalMaintenanceLock = false;
 let publicChannelUsable = true;
-let accountApprovalMode = 'auto'; // 'auto' or 'manual'
+let accountApprovalMode = 'auto';
 
 let currentTheme = 'cli';
 let cliColors = { text: '#ff0000', bg: '#050000' };
 let isSidebarCollapsed = false;
+
+/* --- Persistent Aqua-Black Optical Glitch Flash (1.5 Seconds) --- */
+let glitchTimeout = null;
+function triggerAquaGlitchFlash() {
+    const body = document.getElementById('app-body');
+    if (!body) return;
+    body.classList.add('aqua-glitch-active');
+    playTonePattern('double');
+    if (glitchTimeout) clearTimeout(glitchTimeout);
+    glitchTimeout = setTimeout(() => {
+        body.classList.remove('aqua-glitch-active');
+    }, 1500);
+}
+
+/* --- Boot Splash Progress Bar Sequence --- */
+function updateBootProgress(percent, label) {
+    const bar = document.getElementById('boot-progress-bar');
+    const pct = document.getElementById('boot-percent-label');
+    const lbl = document.getElementById('boot-status-label');
+    if (bar) bar.style.width = `${percent}%`;
+    if (pct) pct.textContent = `${percent}%`;
+    if (lbl) lbl.textContent = label;
+}
+
+function dismissBootSplash() {
+    const splash = document.getElementById('boot-splash-overlay');
+    if (!splash) return;
+    splash.style.opacity = '0';
+    setTimeout(() => {
+        splash.classList.add('hidden');
+    }, 280);
+}
 
 /* --- Persistent Storage Hydration & Saving --- */
 function saveAppStateToStorage() {
@@ -149,25 +182,30 @@ function loadAppStateFromStorage() {
 }
 
 window.onload = async function() {
+    updateBootProgress(20, 'Hydrating local encrypted vault...');
     initDataStores();
     const hadSavedState = loadAppStateFromStorage();
 
     if (currentTheme === 'cli') {
         applyCliThemeColors();
-        document.getElementById('theme-name').textContent = 'Modern Mode';
         document.body.classList.add('cli-font', 'cli-mode');
     } else {
         resetThemeColors();
-        document.getElementById('theme-name').textContent = 'CLI Mode';
         document.body.classList.remove('cli-font', 'cli-mode');
     }
 
     fillRandomAuthHandle();
+
+    updateBootProgress(45, 'Deriving AES-GCM-256 cryptographic keys...');
     await initE2EEKeys();
+
+    updateBootProgress(65, 'Initializing PTT audio pipeline & waveforms...');
     requestInitialAudioPermissions();
     enforceTTLPolicies();
 
     setOnClipReadyCallback(sendAudioClipMessage);
+
+    updateBootProgress(85, 'Connecting zero-metadata sync relay...');
     await initSyncEngine(handleIncomingData);
     setupPTTEvents();
     setupOutsideClickForMenus();
@@ -179,11 +217,13 @@ window.onload = async function() {
 
     if (window.innerWidth < 768) toggleSidebarCollapse();
 
-    // Auto-resume logged-in session across page refreshes
     if (hadSavedState && isAuthenticated) {
         document.getElementById('auth-gate').classList.add('hidden');
         restoreAuthenticatedSessionUI();
     }
+
+    updateBootProgress(100, 'Vault ready.');
+    setTimeout(dismissBootSplash, 350);
 
     setInterval(() => {
         if (isAuthenticated) broadcastPresence();
@@ -217,6 +257,25 @@ function restoreAuthenticatedSessionUI() {
     }
     switchTab('feed');
     broadcastPresence();
+}
+
+function logoutUser() {
+    if (isAuthenticated) {
+        broadcastEvent({ type: 'USER_LEAVE', user: currentUser, roomId: currentRoomId });
+    }
+    isAuthenticated = false;
+    activeP2PSessionId = null;
+    currentUser.isAdmin = false;
+    currentUser.name = '';
+    currentUser.loginHandle = '';
+    saveAppStateToStorage();
+
+    document.getElementById('admin-console-btn').classList.add('hidden');
+    document.getElementById('admin-console-btn').classList.remove('flex');
+    document.getElementById('user-name-display').textContent = 'Locked';
+    document.getElementById('gate-password').value = '';
+    fillRandomAuthHandle();
+    document.getElementById('auth-gate').classList.remove('hidden');
 }
 
 function setupOutsideClickForMenus() {
@@ -290,6 +349,10 @@ async function handleInitialAuthSubmit(e) {
 
     const res = await verifyOrRegisterAccount(handleInput, passInput, accountApprovalMode);
     if (!res.ok) {
+        if (res.pending) {
+            showPendingApprovalScreen(res.handle || handleInput);
+            return;
+        }
         errBox.textContent = res.error;
         errBox.classList.remove('hidden');
         return;
@@ -303,12 +366,57 @@ async function handleInitialAuthSubmit(e) {
     }
 }
 
+function showPendingApprovalScreen(handle) {
+    pendingUserHandle = handle.trim();
+    document.getElementById('auth-gate').classList.add('hidden');
+    const screen = document.getElementById('pending-approval-screen');
+    screen.classList.remove('hidden');
+    screen.classList.add('flex');
+
+    document.getElementById('pending-handle-label').textContent = pendingUserHandle;
+    document.getElementById('approval-status-icon').className = 'fa-solid fa-hourglass-half text-base';
+    document.getElementById('approval-status-title').textContent = 'Account Status: Under Review';
+    document.getElementById('approval-status-sub').innerHTML = `Awaiting administrator verification for handle: <span class="font-bold">${pendingUserHandle}</span>`;
+    document.getElementById('approval-login-now-btn').classList.add('hidden');
+}
+
+function updatePendingScreenIfApproved() {
+    if (!pendingUserHandle) return;
+    const reg = getLocalAccountsRegistry();
+    const key = pendingUserHandle.toLowerCase();
+    if (reg[key] && reg[key].status === 'approved') {
+        document.getElementById('approval-status-icon').className = 'fa-solid fa-circle-check text-base';
+        document.getElementById('approval-status-title').textContent = 'Account Status: Approved';
+        document.getElementById('approval-status-sub').innerHTML = `Clearance granted for handle: <span class="font-bold">${pendingUserHandle}</span>. You may enter now.`;
+        document.getElementById('approval-login-now-btn').classList.remove('hidden');
+        playTonePattern('ack');
+    }
+}
+
+function completeApprovedLogin() {
+    if (!pendingUserHandle) return;
+    const handle = pendingUserHandle;
+    pendingUserHandle = null;
+    const screen = document.getElementById('pending-approval-screen');
+    screen.classList.add('hidden');
+    screen.classList.remove('flex');
+    completeUserSessionSetup(handle, false);
+}
+
+function returnToLoginGate() {
+    pendingUserHandle = null;
+    const screen = document.getElementById('pending-approval-screen');
+    screen.classList.add('hidden');
+    screen.classList.remove('flex');
+    document.getElementById('auth-gate').classList.remove('hidden');
+}
+
 function completeUserSessionSetup(handleInput, isAdminFlag) {
     isAuthenticated = true;
     currentUser.loginHandle = handleInput.trim();
     if (isAdminFlag) {
         currentUser.isAdmin = true;
-        currentUser.name = generateRandomName(); // Stealth Admin disguised handle
+        currentUser.name = generateRandomName();
         document.getElementById('admin-console-btn').classList.remove('hidden');
         document.getElementById('admin-console-btn').classList.add('flex');
         updateAdminPendingBadge();
@@ -367,6 +475,12 @@ function enforceTTLPolicies() {
     renderChatMessages();
 }
 
+function isAdminModalCurrentlyOpen() {
+    const overlay = document.getElementById('modal-overlay');
+    const title = document.getElementById('modal-title');
+    return overlay && !overlay.classList.contains('hidden') && title && title.textContent.includes('System Administration');
+}
+
 function updateAdminPendingBadge() {
     const badge = document.getElementById('admin-pending-badge');
     if (!badge || !currentUser.isAdmin) return;
@@ -380,7 +494,15 @@ function updateAdminPendingBadge() {
 async function handleIncomingData(data) {
     if (!data) return;
 
-    // Allow unauthenticated clients waiting on login gate to receive approval mode & status updates
+    if (data.type === 'ACCOUNTS_SYNCED') {
+        updateAdminPendingBadge();
+        updatePendingScreenIfApproved();
+        if (currentUser.isAdmin && isAdminModalCurrentlyOpen()) {
+            openAdminDashboard();
+        }
+        return;
+    }
+
     if (data.type === 'ACCOUNT_PENDING_APPROVAL' && data.account) {
         const reg = getLocalAccountsRegistry();
         reg[data.account.key] = {
@@ -392,7 +514,14 @@ async function handleIncomingData(data) {
         };
         saveLocalAccountsRegistry(reg);
         updateAdminPendingBadge();
-        if (currentUser.isAdmin) playBeepNotification(960, 0.08);
+        if (currentUser.isAdmin) {
+            playTonePattern('ack');
+            if (isAdminModalCurrentlyOpen()) {
+                openAdminDashboard();
+            } else {
+                showToast(`New account "${data.account.handle}" is awaiting manual approval in Console.`);
+            }
+        }
         return;
     }
 
@@ -409,10 +538,14 @@ async function handleIncomingData(data) {
         case 'PRESENCE':
             if (!roomUsers[data.roomId]) roomUsers[data.roomId] = [];
             const idx = roomUsers[data.roomId].findIndex(u => u.id === data.user.id);
+            const isNewNode = idx < 0;
             if (idx >= 0) roomUsers[data.roomId][idx] = data.user;
             else roomUsers[data.roomId].push(data.user);
             updateOnlineCounter();
             if (data.roomId === currentRoomId && activeTab === 'users') renderOnlineUsers();
+            if (isNewNode && currentUser.isAdmin && isAdminModalCurrentlyOpen()) {
+                openAdminDashboard();
+            }
             break;
 
         case 'USER_LEAVE':
@@ -420,6 +553,9 @@ async function handleIncomingData(data) {
                 roomUsers[data.roomId] = roomUsers[data.roomId].filter(u => u.id !== data.user.id);
                 updateOnlineCounter();
                 if (data.roomId === currentRoomId && activeTab === 'users') renderOnlineUsers();
+                if (currentUser.isAdmin && isAdminModalCurrentlyOpen()) {
+                    openAdminDashboard();
+                }
             }
             break;
 
@@ -665,7 +801,6 @@ function stopSpeaking() {
     document.getElementById('ptt-btn-text').textContent = 'HOLD PTT';
     document.getElementById('ptt-live-indicator').textContent = 'AES-GCM-256 E2EE';
 
-    // Double-beep roger tone at end of PTT transmission
     playPTTClosingDoubleBeep();
 
     endPTTRecording();
@@ -730,18 +865,20 @@ function toggleCustomAudioClip(msgId) {
     }
 }
 
+/* --- Theme & Custom CLI Phosphor Controller (Now Housed Inside Color Customizer Modal) --- */
 function toggleThemeMode() {
     if (currentTheme === 'modern') {
         currentTheme = 'cli';
         applyCliThemeColors();
-        document.getElementById('theme-name').textContent = 'Modern Mode';
         document.body.classList.add('cli-font', 'cli-mode');
     } else {
         currentTheme = 'modern';
         resetThemeColors();
-        document.getElementById('theme-name').textContent = 'CLI Mode';
         document.body.classList.remove('cli-font', 'cli-mode');
     }
+    const modeLabel = document.getElementById('modal-theme-mode-label');
+    if (modeLabel) modeLabel.textContent = currentTheme === 'cli' ? 'CLI Terminal Mode' : 'Modern Dark UI';
+
     saveAppStateToStorage();
     switchTab(activeTab);
     renderRoomsList();
@@ -766,10 +903,28 @@ function resetThemeColors() {
 
 function openCLIColorModal() {
     const overlay = document.getElementById('modal-overlay');
-    document.getElementById('modal-title').textContent = 'CLI Phosphor Customizer';
-    document.getElementById('modal-desc').textContent = 'Select foreground phosphor color and terminal background color.';
+    document.getElementById('modal-title').textContent = 'Display Theme & Phosphor Customizer';
+    document.getElementById('modal-desc').textContent = 'Switch between CLI Monochromatic Mode and Modern UI, customize phosphor colors, or trigger the optical eye pulse.';
     document.getElementById('modal-content').innerHTML = `
         <div class="space-y-4">
+            <div class="p-3 border border-slate-800 rounded-xl flex items-center justify-between">
+                <div>
+                    <div class="text-xs font-bold">Interface Render Mode</div>
+                    <div id="modal-theme-mode-label" class="text-[10px] font-mono opacity-75">${currentTheme === 'cli' ? 'CLI Terminal Mode' : 'Modern Dark UI'}</div>
+                </div>
+                <button type="button" onclick="window.VP.toggleThemeMode()" class="px-3 py-1.5 rounded-lg text-xs font-bold">
+                    <i class="fa-solid fa-sliders mr-1"></i> Toggle CLI / Modern
+                </button>
+            </div>
+            <div class="p-3 border border-slate-800 rounded-xl flex items-center justify-between">
+                <div>
+                    <div class="text-xs font-bold">Optical Aqua Strobe (1.5s)</div>
+                    <div class="text-[10px] font-mono opacity-75">Erratic black & aqua UI flash</div>
+                </div>
+                <button type="button" onclick="window.VP.triggerAquaGlitchFlash()" class="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5">
+                    <i class="fa-solid fa-eye"></i> Flash
+                </button>
+            </div>
             <div>
                 <label class="text-xs font-bold block mb-1">Phosphor Foreground / Button Fill Color</label>
                 <input type="color" id="cli-text-color" value="${cliColors.text}" class="w-full h-10 rounded cursor-pointer border">
@@ -1149,6 +1304,13 @@ function closeActiveP2PChannel() {
     overlay.classList.remove('hidden');
 }
 
+/* --- Ephemeral Chat, Per-Message Waveform & Working 120s Autoburn --- */
+function scheduleMessageAutoburn(msgId) {
+    setTimeout(() => {
+        deleteMessage(msgId);
+    }, APP_CONSTANTS.AUTOBURN_DELAY_MS);
+}
+
 function renderChatMessages() {
     const container = document.getElementById('chat-messages');
     container.innerHTML = '';
@@ -1251,7 +1413,10 @@ function renderChatMessages() {
                     if (lbl) lbl.textContent = 'PLAY';
                     drawMessageWaveformCanvas(msg.id, currentTheme, cliColors);
                     playPTTClosingDoubleBeep();
-                    triggerAutoburnIfEnabled(msg.id, msg.burnOnRead);
+                    if (msg.burnOnRead && !msg.burnTimerStarted) {
+                        msg.burnTimerStarted = true;
+                        scheduleMessageAutoburn(msg.id);
+                    }
                 };
                 activeAudioElements[msg.id] = { audio: aEl, isPlaying: false, progress: 0, peaks: peaks };
             }
@@ -1275,9 +1440,10 @@ function renderChatMessages() {
             contentBox.textContent = msg.text;
         }
 
-        if (msg.burnOnRead && msg.fileType !== 'audio' && !isSelf && !msg.readTriggered) {
-            msg.readTriggered = true;
-            setTimeout(() => { deleteMessage(msg.id); }, APP_CONSTANTS.AUTOBURN_DELAY_MS);
+        // Start 120s autoburn countdown once viewed (for non-audio items) or after audio playback
+        if (msg.burnOnRead && msg.fileType !== 'audio' && !msg.burnTimerStarted) {
+            msg.burnTimerStarted = true;
+            scheduleMessageAutoburn(msg.id);
         }
 
         bubbleBox.appendChild(timestampTooltip);
@@ -1302,7 +1468,7 @@ function replayBeepTone(toneKey) {
 
 function triggerAutoburnIfEnabled(msgId, burnOnReadFlag) {
     if (burnOnReadFlag === true) {
-        setTimeout(() => { deleteMessage(msgId); }, APP_CONSTANTS.AUTOBURN_DELAY_MS);
+        scheduleMessageAutoburn(msgId);
     }
 }
 
@@ -1320,8 +1486,10 @@ async function sendChatMessage(e) {
     const text = input.value.trim();
     if (!text) return;
 
-    const ttlHours = parseInt(document.getElementById('msg-ttl-select').value) || 72;
-    const burnOnRead = document.getElementById('msg-burn-read').checked;
+    const ttlSelect = document.getElementById('msg-ttl-select');
+    const burnCheckbox = document.getElementById('msg-burn-read');
+    const ttlHours = ttlSelect ? (parseInt(ttlSelect.value) || 72) : 72;
+    const burnOnRead = burnCheckbox ? Boolean(burnCheckbox.checked) : false;
     const encryptedText = await encryptPayload(text);
 
     const msg = {
@@ -1352,7 +1520,7 @@ function handleFileAttachment(e, type) {
     reader.onload = async function(uploadEvent) {
         const fileData = uploadEvent.target.result;
         const ttlHours = parseInt(document.getElementById('msg-ttl-select').value) || 72;
-        const burnOnRead = document.getElementById('msg-burn-read').checked;
+        const burnOnRead = Boolean(document.getElementById('msg-burn-read').checked);
         const label = type === 'image' ? '[Encrypted Image]' : `[Encrypted File: ${file.name}]`;
         const encryptedText = await encryptPayload(label);
 
@@ -1382,7 +1550,7 @@ function sendAudioClipMessage(audioUrl, blob, waveformPeaks) {
     reader.onload = async function(e) {
         const audioBase64 = e.target.result;
         const ttlHours = parseInt(document.getElementById('msg-ttl-select').value) || 72;
-        const burnOnRead = document.getElementById('msg-burn-read').checked;
+        const burnOnRead = Boolean(document.getElementById('msg-burn-read').checked);
         const encryptedText = await encryptPayload('[PTT Voice Broadcast]');
 
         const msg = {
@@ -1412,7 +1580,7 @@ async function dispatchAndRenderMessage(networkMsg, localPlaintext) {
         saveAppStateToStorage();
         renderChatMessages();
         scrollToBottomChat();
-        broadcastEvent({ type: 'CHAT_MESSAGE', roomId: currentRoomId, message: networkMsg });
+        await broadcastEvent({ type: 'CHAT_MESSAGE', roomId: currentRoomId, message: networkMsg });
     } else {
         const session = p2pChats[activeP2PSessionId];
         if (session) {
@@ -1420,7 +1588,7 @@ async function dispatchAndRenderMessage(networkMsg, localPlaintext) {
             saveAppStateToStorage();
             renderChatMessages();
             scrollToBottomChat();
-            broadcastEvent({
+            await broadcastEvent({
                 type: 'P2P_MESSAGE',
                 sessionId: activeP2PSessionId,
                 members: session.members,
@@ -1463,14 +1631,29 @@ function scrollToBottomChat() {
     container.scrollTop = container.scrollHeight;
 }
 
+/* --- Hide User Count on Public Channels for Non-Admins --- */
 function updateOnlineCounter() {
+    const countWrapper = document.getElementById('online-count-wrapper');
+    const countSpan = document.getElementById('online-count');
+
     if (activeP2PSessionId && p2pChats[activeP2PSessionId]) {
-        document.getElementById('online-count').textContent = p2pChats[activeP2PSessionId].members.length;
+        if (countWrapper) countWrapper.style.display = 'inline';
+        if (countSpan) countSpan.textContent = p2pChats[activeP2PSessionId].members.length;
         return;
     }
+
+    const currentRoom = rooms.find(r => r.id === currentRoomId);
+    const isPrivateChannel = Boolean(currentRoom && currentRoom.password);
+
+    if (!isPrivateChannel && !currentUser.isAdmin) {
+        if (countWrapper) countWrapper.style.display = 'none';
+        return;
+    }
+
+    if (countWrapper) countWrapper.style.display = 'inline';
     const users = roomUsers[currentRoomId] || [];
     if (!users.some(u => u.id === currentUser.id)) users.push(currentUser);
-    document.getElementById('online-count').textContent = users.length;
+    if (countSpan) countSpan.textContent = users.length;
 }
 
 function renderOnlineUsers() {
@@ -1481,13 +1664,12 @@ function renderOnlineUsers() {
     const isPrivateChannel = Boolean(activeP2PSessionId || (currentRoom && currentRoom.password));
 
     if (!isPrivateChannel && !currentUser.isAdmin) {
-        const totalOnline = (roomUsers[currentRoomId] || []).length || 1;
         container.innerHTML = `
             <div class="bg-cardbg border border-slate-800 rounded-xl p-5 text-center space-y-3">
                 <i class="fa-solid fa-eye-slash text-xl"></i>
-                <div class="font-bold text-xs uppercase tracking-wider">Public Directory Redacted (${totalOnline} Connected)</div>
+                <div class="font-bold text-xs uppercase tracking-wider">Public Directory & Headcount Redacted</div>
                 <p class="text-[11px] opacity-80 max-w-md mx-auto">
-                    User identities are strictly hidden on public and passwordless channels. To establish a bilateral P2P channel, you must manually enter the exact username of your peer.
+                    User identities and total participant counts are strictly hidden on public and passwordless channels. To establish a bilateral P2P channel, manually enter the exact username of your peer.
                 </p>
                 <button onclick="window.VP.openDirectConnectModal()" class="px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2">
                     <i class="fa-solid fa-satellite-dish"></i> Enter Username to Connect
@@ -1507,7 +1689,8 @@ function renderOnlineUsers() {
         if (!users.some(u => u.id === currentUser.id)) users.push(currentUser);
     }
 
-    document.getElementById('online-count').textContent = users.length;
+    const countSpan = document.getElementById('online-count');
+    if (countSpan) countSpan.textContent = users.length;
 
     users.forEach(u => {
         if (blockedPeers[u.id]) return;
@@ -1567,6 +1750,13 @@ function openSwitchUserModal() {
         }
         const res = await verifyOrRegisterAccount(handle, pass, accountApprovalMode);
         if (!res.ok) {
+            closeModal();
+            if (res.pending) {
+                isAuthenticated = false;
+                saveAppStateToStorage();
+                showPendingApprovalScreen(res.handle || handle);
+                return;
+            }
             showToast(res.error, 'error');
             return;
         }
@@ -1644,11 +1834,11 @@ function openAdminDashboard() {
         </div>
     `).join('');
 
-document.getElementById('modal-content').innerHTML = `
+    document.getElementById('modal-content').innerHTML = `
         <div class="max-h-[400px] overflow-y-auto space-y-4 pr-1 text-xs">
             <div class="p-3 border border-slate-800 rounded-xl space-y-2">
                 <div class="flex items-center justify-between">
-                    <span class="font-bold uppercase text-[10px] tracking-wider">Firestore Database Telemetry</span>
+                    <span class="font-bold uppercase text-[10px] tracking-wider">Firestore Database Telemetry (Cap: ${APP_CONSTANTS.MAX_CLOUD_EVENTS_CAP})</span>
                     <button onclick="window.VP.refreshAdminDbStats()" class="px-2 py-0.5 rounded text-[10px]">Refresh Counts</button>
                 </div>
                 <div class="grid grid-cols-3 gap-2 text-center font-mono pt-1">
@@ -1709,7 +1899,7 @@ document.getElementById('modal-content').innerHTML = `
             </div>
         </div>
     `;
-document.getElementById('modal-cancel').classList.add('hidden');
+    document.getElementById('modal-cancel').classList.add('hidden');
     document.getElementById('modal-confirm').textContent = 'Close Console';
     document.getElementById('modal-confirm').onclick = closeModal;
     overlay.classList.remove('hidden');
@@ -1855,6 +2045,10 @@ function executeRemoteAdminCommand(data) {
             saveLocalAccountsRegistry(reg);
         }
         updateAdminPendingBadge();
+        updatePendingScreenIfApproved();
+        if (currentUser.isAdmin && isAdminModalCurrentlyOpen()) {
+            openAdminDashboard();
+        }
     }
 }
 
@@ -2004,14 +2198,19 @@ function showToast(msg, type = 'notice') {
 }
 
 window.VP = {
+    triggerAquaGlitchFlash,
     handleInitialAuthSubmit,
     fillRandomAuthHandle,
+    completeApprovedLogin,
+    returnToLoginGate,
+    logoutUser,
     toggleSidebarCollapse,
     toggleThemeMode,
     openCLIColorModal,
     openDirectConnectModal,
     openSwitchUserModal,
     openAdminDashboard,
+    refreshAdminDbStats,
     leaveRoom,
     openJoinChannelByNameModal,
     openCreateRoomModal,
@@ -2024,9 +2223,8 @@ window.VP = {
     sendBeepSignal,
     replayBeepTone,
     toggleCustomAudioClip,
-confirmDeleteMessage,
+    confirmDeleteMessage,
     handleOutsideModalClick,
-    refreshAdminDbStats,
     adminToggleAccountApprovalMode,
     adminApproveAccount,
     adminRejectAccount,
