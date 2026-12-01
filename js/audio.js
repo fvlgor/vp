@@ -63,7 +63,6 @@ export async function requestInitialAudioPermissions() {
     }, { once: true });
 }
 
-// Double-Beep ("beep-beep") Roger Tone at the end of PTT Transmission
 export function playPTTClosingDoubleBeep() {
     const toggle = document.getElementById('audio-beeps-toggle');
     if (toggle && !toggle.checked) return;
@@ -88,7 +87,6 @@ export function playPTTClosingDoubleBeep() {
     } catch (e) {}
 }
 
-// Play any of the 5 Tactical Beep Menu Presets
 export function playTonePattern(toneKey) {
     const toggle = document.getElementById('audio-beeps-toggle');
     if (toggle && !toggle.checked) return;
