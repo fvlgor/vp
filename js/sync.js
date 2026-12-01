@@ -246,19 +246,53 @@ export async function setAccountApprovalStatus(handleKey, status) {
     });
 }
 
-export async function verifyOrRegisterAccount(username, plaintextPassword, approvalMode = 'auto') {
+export async function resetAllAccountApprovals() {
+    const reg = getLocalAccountsRegistry();
+    Object.keys(reg).forEach(k => {
+        if (!reg[k].isAdmin) {
+            reg[k].status = 'pending';
+        }
+    });
+    saveLocalAccountsRegistry(reg);
+
+    if (isCloudActive && firestoreDb) {
+        try {
+            const { collection, getDocs, updateDoc } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js");
+            const snap = await getDocs(collection(firestoreDb, "vp_accounts"));
+            const updates = [];
+            snap.forEach(d => {
+                if (!d.data().isAdmin) {
+                    updates.push(updateDoc(d.ref, { status: 'pending' }).catch(() => {}));
+                }
+            });
+            await Promise.all(updates);
+        } catch (e) {}
+    }
+
+    await broadcastEvent({
+        type: 'ADMIN_ACTION',
+        action: 'ALL_APPROVALS_RESET'
+    });
+}
+
+export async function verifyOrRegisterAccount(username, plaintextPassword, approvalMode = 'manual') {
     const key = username.trim().toLowerCase();
     const userHash = await hashStringSHA256(key + "_vp_user_salt");
     const passHash = await hashStringSHA256(plaintextPassword + "_vp_salt");
 
-    const isAdminUser = (APP_CONSTANTS.ADMIN_USER_HASH && userHash === APP_CONSTANTS.ADMIN_USER_HASH)
-        || (APP_CONSTANTS.ADMIN_USERNAME && key === APP_CONSTANTS.ADMIN_USERNAME);
+    const hasCustomUserHash = Boolean(APP_CONSTANTS.ADMIN_USER_HASH && APP_CONSTANTS.ADMIN_USER_HASH.length === 64);
+    const hasCustomPassHash = Boolean(APP_CONSTANTS.ADMIN_PASS_HASH && APP_CONSTANTS.ADMIN_PASS_HASH.length === 64);
+
+    const isAdminUser = hasCustomUserHash
+        ? (userHash === APP_CONSTANTS.ADMIN_USER_HASH)
+        : (key === (APP_CONSTANTS.ADMIN_USERNAME || 'zero01123').toLowerCase());
 
     if (isAdminUser) {
-        const expectedPassHash = APP_CONSTANTS.ADMIN_PASS_HASH
-            || await hashStringSHA256((APP_CONSTANTS.ADMIN_DEFAULT_PASS || 'adminpass') + "_vp_salt");
+        const isValidPass = hasCustomPassHash
+            ? (passHash === APP_CONSTANTS.ADMIN_PASS_HASH)
+            : (plaintextPassword === (APP_CONSTANTS.ADMIN_DEFAULT_PASS || 'adminpass'));
 
-        if (passHash !== expectedPassHash && plaintextPassword !== APP_CONSTANTS.ADMIN_DEFAULT_PASS) {
+        if (!isValidPass) {
             return { ok: false, error: "Invalid credentials." };
         }
         return { ok: true, isAdmin: true };
@@ -276,13 +310,13 @@ export async function verifyOrRegisterAccount(username, plaintextPassword, appro
                 if (data.passwordHash !== passHash) {
                     return { ok: false, error: "Passphrase mismatch for existing handle." };
                 }
-                const effectiveStatus = data.status || (registry[key] && registry[key].status) || 'approved';
-                if (effectiveStatus === 'pending') {
+                const effectiveStatus = data.status || (registry[key] && registry[key].status) || 'pending';
+                if (effectiveStatus !== 'approved') {
                     return { ok: false, pending: true, handle: username.trim() };
                 }
                 return { ok: true, isAdmin: Boolean(data.isAdmin) };
             } else {
-                const initialStatus = approvalMode === 'manual' ? 'pending' : 'approved';
+                const initialStatus = approvalMode === 'auto' ? 'approved' : 'pending';
                 const accountRecord = {
                     handle: username.trim(),
                     passwordHash: passHash,
@@ -294,7 +328,7 @@ export async function verifyOrRegisterAccount(username, plaintextPassword, appro
                 registry[key] = accountRecord;
                 saveLocalAccountsRegistry(registry);
 
-                if (initialStatus === 'pending') {
+                if (initialStatus !== 'approved') {
                     bc.postMessage({ type: 'ACCOUNT_PENDING_APPROVAL', account: { key, ...accountRecord } });
                     return { ok: false, pending: true, handle: username.trim() };
                 }
@@ -307,12 +341,12 @@ export async function verifyOrRegisterAccount(username, plaintextPassword, appro
         if (registry[key].passwordHash !== passHash) {
             return { ok: false, error: "Passphrase mismatch for existing handle." };
         }
-        if (registry[key].status === 'pending') {
+        if (registry[key].status !== 'approved') {
             return { ok: false, pending: true, handle: username.trim() };
         }
         return { ok: true, isAdmin: Boolean(registry[key].isAdmin) };
     } else {
-        const initialStatus = approvalMode === 'manual' ? 'pending' : 'approved';
+        const initialStatus = approvalMode === 'auto' ? 'approved' : 'pending';
         const accountRecord = {
             handle: username.trim(),
             passwordHash: passHash,
@@ -323,7 +357,7 @@ export async function verifyOrRegisterAccount(username, plaintextPassword, appro
         registry[key] = accountRecord;
         saveLocalAccountsRegistry(registry);
 
-        if (initialStatus === 'pending') {
+        if (initialStatus !== 'approved') {
             bc.postMessage({ type: 'ACCOUNT_PENDING_APPROVAL', account: { key, ...accountRecord } });
             return { ok: false, pending: true, handle: username.trim() };
         }
