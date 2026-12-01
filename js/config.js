@@ -1,15 +1,19 @@
+// VoicePulse Configuration - Version 0017
+export const VERSION = '0017';
+
 export const firebaseConfig = {
     apiKey: "YOUR_API_KEY",
     authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
     projectId: "YOUR_PROJECT_ID",
     storageBucket: "YOUR_PROJECT_ID.appspot.com",
-messagingSenderId: "YOUR_SENDER_ID",
+    messagingSenderId: "YOUR_SENDER_ID",
     appId: "YOUR_APP_ID"
 };
 
 export const APP_CONSTANTS = {
-    // Store salted SHA-256 hashes (leave ADMIN_PASS_HASH blank to use ADMIN_USERNAME + ADMIN_DEFAULT_PASS)
-    ADMIN_USER_HASH: '',
+    VERSION: '0017',
+    // Exact SHA-256 of "zero01123_vp_user_salt"
+    ADMIN_USER_HASH: '52b7ef6a93ecdc398c3f14fb8661e1d740095679b6f0828070f42d401c90eb46',
     ADMIN_PASS_HASH: '',
     ADMIN_USERNAME: 'zero01123',
     ADMIN_DEFAULT_PASS: 'adminpass',
