@@ -1,3 +1,4 @@
+// VoicePulse Core Application Controller - Version 0017
 import { APP_CONSTANTS, generateRandomName } from './config.js';
 import { initE2EEKeys, encryptPayload, decryptPayload } from './crypto.js';
 import {
@@ -17,7 +18,7 @@ import {
 import {
     initSyncEngine,
     broadcastEvent,
-verifyOrRegisterAccount,
+    verifyOrRegisterAccount,
     getLocalAccountsRegistry,
     saveLocalAccountsRegistry,
     setAccountApprovalStatus,
@@ -25,7 +26,7 @@ verifyOrRegisterAccount,
     getCloudCollectionCounts
 } from './sync.js';
 
-const STORAGE_STATE_KEY = 'vp_persistent_vault_state_v1';
+const STORAGE_STATE_KEY = 'vp_persistent_vault_state_v17';
 
 let isAuthenticated = false;
 let pendingUserHandle = null;
@@ -70,11 +71,26 @@ let blockedPeers = {};
 let kickedNodeIds = {};
 let globalMaintenanceLock = false;
 let publicChannelUsable = true;
+// Default to 'manual' so new users MUST be approved by Admin before logging in
 let accountApprovalMode = 'manual';
 
 let currentTheme = 'cli';
 let cliColors = { text: '#ff0000', bg: '#050000' };
 let isSidebarCollapsed = false;
+
+/* --- Show / Hide Password Toggle --- */
+function togglePasswordVisibility(inputId, iconId) {
+    const input = document.getElementById(inputId);
+    const icon = document.getElementById(iconId);
+    if (!input) return;
+    if (input.type === 'password') {
+        input.type = 'text';
+        if (icon) icon.className = 'fa-solid fa-eye-slash';
+    } else {
+        input.type = 'password';
+        if (icon) icon.className = 'fa-solid fa-eye';
+    }
+}
 
 /* --- Persistent Aqua-Black Optical Glitch Flash (1.5 Seconds) --- */
 let glitchTimeout = null;
@@ -170,6 +186,15 @@ function loadAppStateFromStorage() {
         }
 
         if (saved.isAuthenticated && saved.currentUser && saved.currentUser.name) {
+            // Re-verify non-admin approval status on page load
+            if (!saved.currentUser.isAdmin) {
+                const reg = getLocalAccountsRegistry();
+                const key = (saved.currentUser.loginHandle || saved.currentUser.name).toLowerCase();
+                if (!reg[key] || reg[key].status !== 'approved') {
+                    isAuthenticated = false;
+                    return true;
+                }
+            }
             isAuthenticated = true;
             currentUser.id = saved.currentUser.id || currentUser.id;
             currentUser.name = saved.currentUser.name;
@@ -223,7 +248,7 @@ window.onload = async function() {
         restoreAuthenticatedSessionUI();
     }
 
-    updateBootProgress(100, 'Vault ready.');
+    updateBootProgress(100, 'Vault v0017 ready.');
     setTimeout(dismissBootSplash, 350);
 
     setInterval(() => {
@@ -331,25 +356,12 @@ async function sendBeepSignal(toneKey) {
         burnOnRead: burnOnRead
     };
 
-await dispatchAndRenderMessage(msg, label);
+    await dispatchAndRenderMessage(msg, label);
 }
 
 function fillRandomAuthHandle() {
     const input = document.getElementById('gate-username');
     if (input) input.value = generateRandomName();
-}
-
-function toggleGatePasswordVisibility() {
-    const passInput = document.getElementById('gate-password');
-    const icon = document.getElementById('gate-pass-toggle-icon');
-    if (!passInput || !icon) return;
-    if (passInput.type === 'password') {
-        passInput.type = 'text';
-        icon.className = 'fa-solid fa-eye-slash';
-    } else {
-        passInput.type = 'password';
-        icon.className = 'fa-solid fa-eye';
-    }
 }
 
 async function handleInitialAuthSubmit(e) {
@@ -849,7 +861,10 @@ function playIncomingAudioRealtime(msg) {
         if (lb) lb.textContent = 'PLAY';
         drawMessageWaveformCanvas(msg.id, currentTheme, cliColors);
         playPTTClosingDoubleBeep();
-        triggerAutoburnIfEnabled(msg.id, msg.burnOnRead);
+        if (msg.burnOnRead && !msg.burnTimerStarted) {
+            msg.burnTimerStarted = true;
+            scheduleMessageAutoburn(msg.id);
+        }
     };
     entry.audio.play().catch(() => {
         entry.isPlaying = false;
@@ -879,7 +894,7 @@ function toggleCustomAudioClip(msgId) {
     }
 }
 
-/* --- Theme & Custom CLI Phosphor Controller (Now Housed Inside Color Customizer Modal) --- */
+/* --- Theme & Custom CLI Phosphor Controller --- */
 function toggleThemeMode() {
     if (currentTheme === 'modern') {
         currentTheme = 'cli';
@@ -1454,7 +1469,6 @@ function renderChatMessages() {
             contentBox.textContent = msg.text;
         }
 
-        // Start 120s autoburn countdown once viewed (for non-audio items) or after audio playback
         if (msg.burnOnRead && msg.fileType !== 'audio' && !msg.burnTimerStarted) {
             msg.burnTimerStarted = true;
             scheduleMessageAutoburn(msg.id);
@@ -1478,12 +1492,6 @@ function renderChatMessages() {
 
 function replayBeepTone(toneKey) {
     playTonePattern(toneKey);
-}
-
-function triggerAutoburnIfEnabled(msgId, burnOnReadFlag) {
-    if (burnOnReadFlag === true) {
-        scheduleMessageAutoburn(msgId);
-    }
 }
 
 async function sendChatMessage(e) {
@@ -1748,7 +1756,13 @@ function openSwitchUserModal() {
             </div>
             <div>
                 <label class="text-xs font-bold block mb-1">Password</label>
-                <input type="password" id="auth-password-input" placeholder="Enter password" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-slate-100 focus:outline-none font-mono">
+                <div class="relative flex items-center">
+                    <input type="password" id="auth-password-input" placeholder="Enter password" class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-3.5 pr-10 py-2 text-xs text-slate-100 focus:outline-none font-mono">
+                    <button type="button" onclick="window.VP.togglePasswordVisibility('auth-password-input', 'switch-pass-eye')"
+                        class="absolute right-2 px-2 py-1 rounded text-[11px] opacity-80 hover:opacity-100" title="Show/Hide Password">
+                        <i id="switch-pass-eye" class="fa-solid fa-eye"></i>
+                    </button>
+                </div>
             </div>
         </div>
     `;
@@ -1852,8 +1866,8 @@ function openAdminDashboard() {
         <div class="max-h-[400px] overflow-y-auto space-y-4 pr-1 text-xs">
             <div class="p-3 border border-slate-800 rounded-xl space-y-2">
                 <div class="flex items-center justify-between">
-                    <span class="font-bold uppercase text-[10px] tracking-wider">Firestore Database Telemetry (Cap: ${APP_CONSTANTS.MAX_CLOUD_EVENTS_CAP})</span>
-                    <button onclick="window.VP.refreshAdminDbStats()" class="px-2 py-0.5 rounded text-[10px]">Refresh Counts</button>
+                    <span class="font-bold uppercase text-[10px] tracking-wider">Database Telemetry (<span id="stat-db-mode">Checking...</span>)</span>
+                    <button type="button" onclick="window.VP.refreshAdminDbStats()" class="px-2 py-0.5 rounded text-[10px]">Refresh Counts</button>
                 </div>
                 <div class="grid grid-cols-3 gap-2 text-center font-mono pt-1">
                     <div class="bg-slate-950 border border-slate-800 p-2 rounded">
@@ -1873,32 +1887,31 @@ function openAdminDashboard() {
 
             <div class="p-3 border border-slate-800 rounded-xl space-y-2.5">
                 <div class="font-bold uppercase text-[10px] tracking-wider">Global Platform Controls</div>
-<div class="flex gap-2">
+                <div class="flex gap-2">
                     <input type="text" id="admin-broadcast-input" placeholder="System-wide alert message..." class="flex-1 bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs">
-                    <button onclick="window.VP.adminSendGlobalAlert()" class="px-3 py-1 rounded text-xs">Broadcast</button>
+                    <button type="button" onclick="window.VP.adminSendGlobalAlert()" class="px-3 py-1 rounded text-xs">Broadcast</button>
                 </div>
-                <div class="flex items-center justify-between pt-1 gap-2 flex-wrap">
+                <div class="flex items-center justify-between pt-1">
                     <span>New Accounts Approval (${accountApprovalMode.toUpperCase()})</span>
-                    <div class="flex items-center gap-1.5">
-                        <button onclick="window.VP.adminToggleAccountApprovalMode()" class="px-2 py-1 rounded text-[10px]">
-                            ${accountApprovalMode === 'auto' ? 'SET MANUAL' : 'SET AUTO'}
-                        </button>
-                        <button onclick="window.VP.adminResetAllApprovals()" class="px-2 py-1 rounded text-[10px]">
-                            Reset All Approvals
-                        </button>
-                    </div>
+                    <button type="button" onclick="window.VP.adminToggleAccountApprovalMode()" class="px-2.5 py-1 rounded text-[10px]">
+                        ${accountApprovalMode === 'manual' ? 'SWITCH TO AUTO APPROVAL' : 'SWITCH TO MANUAL APPROVAL'}
+                    </button>
+                </div>
+                <div class="flex items-center justify-between pt-1">
+                    <span>Reset All User Approvals (Require Re-Approval)</span>
+                    <button type="button" onclick="window.VP.adminResetAllApprovals()" class="px-2.5 py-1 rounded text-[10px]">RESET ALL APPROVALS</button>
                 </div>
                 <div class="flex items-center justify-between pt-1">
                     <span>Public Channel Usability (${publicChannelUsable ? 'ENABLED' : 'DISABLED'})</span>
-                    <button onclick="window.VP.adminTogglePublicChannelUsability()" class="px-2.5 py-1 rounded text-[10px]">${publicChannelUsable ? 'DISABLE PUBLIC CHANNEL' : 'ENABLE PUBLIC CHANNEL'}</button>
+                    <button type="button" onclick="window.VP.adminTogglePublicChannelUsability()" class="px-2.5 py-1 rounded text-[10px]">${publicChannelUsable ? 'DISABLE PUBLIC CHANNEL' : 'ENABLE PUBLIC CHANNEL'}</button>
                 </div>
                 <div class="flex items-center justify-between pt-1">
                     <span>Global Maintenance Freeze (Lock All Non-Admin Activity)</span>
-                    <button onclick="window.VP.adminToggleMaintenance()" class="px-2.5 py-1 rounded text-[10px]">${globalMaintenanceLock ? 'UNLOCK PLATFORM' : 'LOCK PLATFORM'}</button>
+                    <button type="button" onclick="window.VP.adminToggleMaintenance()" class="px-2.5 py-1 rounded text-[10px]">${globalMaintenanceLock ? 'UNLOCK PLATFORM' : 'LOCK PLATFORM'}</button>
                 </div>
                 <div class="flex items-center justify-between pt-1">
                     <span>Export Telemetry Audit JSON</span>
-                    <button onclick="window.VP.adminExportTelemetry()" class="px-2.5 py-1 rounded text-[10px]">Export JSON</button>
+                    <button type="button" onclick="window.VP.adminExportTelemetry()" class="px-2.5 py-1 rounded text-[10px]">Export JSON</button>
                 </div>
             </div>
 
@@ -1926,16 +1939,28 @@ function openAdminDashboard() {
 }
 
 async function refreshAdminDbStats() {
+    const modeEl = document.getElementById('stat-db-mode');
     const evEl = document.getElementById('stat-vp-events');
     const accEl = document.getElementById('stat-vp-accounts');
     const chEl = document.getElementById('stat-vp-channels');
     if (!evEl || !accEl || !chEl) return;
 
+    if (modeEl) modeEl.textContent = 'Querying...';
     evEl.textContent = '...';
     accEl.textContent = '...';
     chEl.textContent = '...';
 
-    const stats = await getCloudCollectionCounts();
+    const localEventTotal = Object.values(chatMessages).reduce((sum, arr) => sum + (arr ? arr.length : 0), 0);
+    const localAccTotal = Object.keys(getLocalAccountsRegistry()).length;
+    const localFallback = {
+        mode: 'Local Vault',
+        events: localEventTotal,
+        accounts: localAccTotal,
+        channels: rooms.length
+    };
+
+    const stats = await getCloudCollectionCounts(localFallback);
+    if (modeEl) modeEl.textContent = stats.mode;
     evEl.textContent = stats.events;
     accEl.textContent = stats.accounts;
     chEl.textContent = stats.channels;
@@ -1956,12 +1981,6 @@ async function adminResetAllApprovals() {
 
 async function adminApproveAccount(handleKey) {
     await setAccountApprovalStatus(handleKey, 'approved');
-    updateAdminPendingBadge();
-    openAdminDashboard();
-}
-
-async function adminRejectAccount(handleKey) {
-    await setAccountApprovalStatus(handleKey, 'rejected');
     updateAdminPendingBadge();
     openAdminDashboard();
 }
@@ -2065,9 +2084,22 @@ function executeRemoteAdminCommand(data) {
         saveAppStateToStorage();
         updateChannelInputAndPTTState();
         if (currentRoomId === 'public-lobby' && !activeP2PSessionId) switchRoom('public-lobby', false);
-} else if (data.action === 'SET_APPROVAL_MODE') {
+    } else if (data.action === 'SET_APPROVAL_MODE') {
         accountApprovalMode = data.mode;
         saveAppStateToStorage();
+    } else if (data.action === 'RESET_ALL_APPROVALS') {
+        const reg = getLocalAccountsRegistry();
+        Object.keys(reg).forEach(k => {
+            if (!reg[k].isAdmin) reg[k].status = 'pending';
+        });
+        saveLocalAccountsRegistry(reg);
+        updateAdminPendingBadge();
+        if (isAuthenticated && !currentUser.isAdmin) {
+            const handle = currentUser.loginHandle || currentUser.name;
+            isAuthenticated = false;
+            saveAppStateToStorage();
+            showPendingApprovalScreen(handle);
+        }
     } else if (data.action === 'ACCOUNT_STATUS_UPDATED' && data.handleKey) {
         const reg = getLocalAccountsRegistry();
         if (reg[data.handleKey]) {
@@ -2078,20 +2110,6 @@ function executeRemoteAdminCommand(data) {
         updateAdminPendingBadge();
         updatePendingScreenIfApproved();
         if (currentUser.isAdmin && isAdminModalCurrentlyOpen()) {
-            openAdminDashboard();
-        }
-    } else if (data.action === 'ALL_APPROVALS_RESET') {
-        const reg = getLocalAccountsRegistry();
-        Object.keys(reg).forEach(k => {
-            if (!reg[k].isAdmin) reg[k].status = 'pending';
-        });
-        saveLocalAccountsRegistry(reg);
-        updateAdminPendingBadge();
-        if (isAuthenticated && !currentUser.isAdmin) {
-            const myHandle = currentUser.loginHandle || currentUser.name;
-            logoutUser();
-            showPendingApprovalScreen(myHandle);
-        } else if (currentUser.isAdmin && isAdminModalCurrentlyOpen()) {
             openAdminDashboard();
         }
     }
@@ -2216,9 +2234,9 @@ function openCreateRoomModal() {
 }
 
 function updateTabTitleAlert() {
-    document.title = '[NEW ACTIVITY] - VoicePulse';
+    document.title = '[NEW ACTIVITY] - VoicePulse v0017';
     window.addEventListener('focus', () => {
-        document.title = 'VoicePulse - Anonymity-First PTT & E2EE Vault';
+        document.title = 'VoicePulse v0017 - Anonymity-First PTT & E2EE Vault';
     }, { once: true });
 }
 
@@ -2243,10 +2261,10 @@ function showToast(msg, type = 'notice') {
 }
 
 window.VP = {
+    togglePasswordVisibility,
     triggerAquaGlitchFlash,
     handleInitialAuthSubmit,
     fillRandomAuthHandle,
-    toggleGatePasswordVisibility,
     completeApprovedLogin,
     returnToLoginGate,
     logoutUser,
