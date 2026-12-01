@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>VoicePulse v0017 - Anonymity-First PTT & E2EE Vault</title>
+    <title>VoicePulse v0018 - Anonymity-First PTT & E2EE Vault</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
@@ -40,7 +40,7 @@
                 <i class="fa-solid fa-shield-halved"></i>
             </div>
             <div>
-                <h1 class="font-bold text-lg tracking-wider uppercase">VoicePulse Vault <span class="text-xs opacity-70">v0017</span></h1>
+                <h1 class="font-bold text-lg tracking-wider uppercase">VoicePulse Vault <span class="text-xs opacity-70">v0018</span></h1>
                 <p id="boot-status-label" class="text-[11px] font-mono opacity-80 mt-1">Initializing cryptographic subsystems...</p>
             </div>
             <div class="w-full h-2.5 rounded-full border overflow-hidden p-0.5">
@@ -59,7 +59,7 @@
                         <i class="fa-solid fa-shield-halved text-white text-lg"></i>
                     </div>
                     <div>
-                        <h1 class="font-bold text-base tracking-tight">VoicePulse Vault <span class="text-[10px] font-mono opacity-70">v0017</span></h1>
+                        <h1 class="font-bold text-base tracking-tight">VoicePulse Vault <span class="text-[10px] font-mono opacity-70">v0018</span></h1>
                         <p class="text-[11px] opacity-75">Zero-Metadata E2EE Authentication Gate</p>
                     </div>
                 </div>
@@ -71,13 +71,13 @@
             <form id="initial-login-form" onsubmit="window.VP.handleInitialAuthSubmit(event)" class="space-y-4">
                 <div>
                     <div class="flex items-center justify-between mb-1">
-                        <label class="text-xs font-bold uppercase tracking-wider">Node Handle / Username</label>
+                        <label class="text-xs font-bold uppercase tracking-wider">Generated Handle (Read-Only)</label>
                         <button type="button" onclick="window.VP.fillRandomAuthHandle()" class="px-2 py-0.5 rounded text-[10px] font-mono border">
-                            <i class="fa-solid fa-dice mr-1"></i>Randomize
+                            <i class="fa-solid fa-dice mr-1"></i>New Random Name
                         </button>
                     </div>
-                    <input type="text" id="gate-username" required placeholder="Enter handle..." autocomplete="off"
-                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 focus:outline-none font-mono">
+                    <input type="text" id="gate-username" readonly required autocomplete="off"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 focus:outline-none font-mono cursor-not-allowed opacity-90">
                 </div>
 
                 <div>
@@ -91,7 +91,7 @@
                         </button>
                     </div>
                     <p class="text-[10px] opacity-70 mt-1.5 font-mono">
-                        New handles require Administrator approval before vault access is granted.
+                        Predefined handles cannot be edited. Existing names are denied; new handles require Admin approval.
                     </p>
                 </div>
 
@@ -112,7 +112,6 @@
     <!-- PENDING ACCOUNT APPROVAL INFORMATIONAL SCREEN -->
     <div id="pending-approval-screen" class="fixed inset-0 z-[60] bg-darkbg hidden flex-col items-center justify-center p-4 overflow-y-auto">
         <div class="bg-cardbg border border-slate-700 rounded-2xl p-6 w-full max-w-xl shadow-2xl space-y-5">
-            <!-- Live Status Banner -->
             <div id="approval-status-banner" class="p-3.5 rounded-xl border-2 flex items-center justify-between gap-3">
                 <div class="flex items-center gap-2.5">
                     <i id="approval-status-icon" class="fa-solid fa-hourglass-half text-base"></i>
@@ -126,7 +125,6 @@
                 </button>
             </div>
 
-            <!-- Platform Architecture & Operational Instructions -->
             <div class="space-y-3 text-xs">
                 <h2 class="font-bold text-sm uppercase tracking-wider border-b border-slate-800 pb-2">VoicePulse Operational Briefing & Features</h2>
                 <p class="opacity-85 leading-relaxed">
@@ -187,7 +185,7 @@
             </div>
             <div>
                 <h1 class="font-bold text-sm leading-tight tracking-tight text-white flex items-center gap-2">
-                    VoicePulse <span id="header-badge" class="text-[10px] bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 px-2 py-0.2 rounded-full font-normal">v0017</span>
+                    VoicePulse <span id="header-badge" class="text-[10px] bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 px-2 py-0.2 rounded-full font-normal">v0018</span>
                 </h1>
                 <p class="text-[10px] text-slate-400 hidden sm:block">Anonymity-First PTT & E2EE Ephemeral Vault</p>
             </div>
@@ -202,13 +200,29 @@
                 <i class="fa-solid fa-satellite-dish"></i> <span class="hidden md:inline">Direct P2P</span>
             </button>
 
-            <button onclick="window.VP.openSwitchUserModal()" id="switch-user-btn-header" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 rounded-xl text-xs font-semibold transition flex items-center gap-1.5" title="Switch User">
-                <i class="fa-solid fa-user-pen"></i> <span class="hidden md:inline">Switch</span>
-            </button>
-
-            <button onclick="window.VP.logoutUser()" id="logout-btn-header" class="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-semibold transition flex items-center gap-1.5" title="Log Out & Lock Vault">
-                <i class="fa-solid fa-right-from-bracket"></i> <span class="hidden md:inline">Log Out</span>
-            </button>
+            <!-- CONSOLIDATED ACCOUNT MENU (EDIT USER, SWITCH USER, LOG OFF) -->
+            <div id="account-menu-wrapper" class="relative">
+                <button type="button" onclick="window.VP.toggleAccountMenu(event)" id="account-menu-btn"
+                    class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 rounded-xl text-xs font-semibold transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-user-gear"></i>
+                    <span class="hidden md:inline">Account</span>
+                    <i class="fa-solid fa-caret-down text-[10px]"></i>
+                </button>
+                <div id="account-dropdown-menu" class="hidden absolute right-0 mt-2 w-48 bg-cardbg border border-slate-700 rounded-xl shadow-2xl p-1.5 z-50 space-y-1">
+                    <button type="button" onclick="window.VP.openEditProfileModal()"
+                        class="w-full text-left px-3 py-2 rounded-lg text-xs font-mono flex items-center gap-2">
+                        <i class="fa-solid fa-id-card text-xs"></i> Edit User
+                    </button>
+                    <button type="button" onclick="window.VP.openSwitchUserModal()"
+                        class="w-full text-left px-3 py-2 rounded-lg text-xs font-mono flex items-center gap-2">
+                        <i class="fa-solid fa-user-pen text-xs"></i> Switch User
+                    </button>
+                    <button type="button" onclick="window.VP.logoutUser()"
+                        class="w-full text-left px-3 py-2 rounded-lg text-xs font-mono flex items-center gap-2 border-t border-slate-800 pt-2">
+                        <i class="fa-solid fa-right-from-bracket text-xs"></i> Log Off
+                    </button>
+                </div>
+            </div>
 
             <button onclick="window.VP.openAdminDashboard()" id="admin-console-btn" class="hidden px-2.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-semibold transition items-center gap-1.5 relative">
                 <i class="fa-solid fa-screwdriver-wrench"></i> <span class="hidden md:inline">Console</span>
@@ -323,6 +337,10 @@
                                 <label class="flex items-center gap-1 cursor-pointer text-[10px]">
                                     <input type="checkbox" id="audio-beeps-toggle" checked class="rounded bg-slate-900 border-slate-700">
                                     <span>Audio Beeps</span>
+                                </label>
+                                <label class="flex items-center gap-1 cursor-pointer text-[10px]">
+                                    <input type="checkbox" id="tx-rx-beeps-toggle" checked class="rounded bg-slate-900 border-slate-700">
+                                    <span>TX/RX Beeps</span>
                                 </label>
                             </div>
                             <span id="ptt-live-indicator" class="text-[10px] text-slate-500 font-mono">AES-GCM-256 E2EE</span>
