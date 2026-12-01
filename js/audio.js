@@ -1,3 +1,4 @@
+// VoicePulse Audio & Waveform Engine - Version 0017
 export const activeAudioElements = {};
 
 export const TONE_PRESETS = {
