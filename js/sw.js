@@ -1,3 +1,4 @@
+// VoicePulse Service Worker - Version 0017
 self.addEventListener('install', () => {
     self.skipWaiting();
 });
