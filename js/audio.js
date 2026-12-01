@@ -1,4 +1,4 @@
-// VoicePulse Audio & Waveform Engine - Version 0017
+// VoicePulse Audio & Waveform Engine - Version 0018
 export const activeAudioElements = {};
 
 export const TONE_PRESETS = {
@@ -30,6 +30,11 @@ function getOrCreateAudioContext() {
         audioCtx.resume().catch(() => {});
     }
     return audioCtx;
+}
+
+export function isTxRxBeepsEnabled() {
+    const toggle = document.getElementById('tx-rx-beeps-toggle');
+    return toggle ? Boolean(toggle.checked) : true;
 }
 
 export async function requestInitialAudioPermissions() {
@@ -64,9 +69,13 @@ export async function requestInitialAudioPermissions() {
     }, { once: true });
 }
 
+export function playPTTStartBeep() {
+    if (!isTxRxBeepsEnabled()) return;
+    playBeepNotification(640, 0.08);
+}
+
 export function playPTTClosingDoubleBeep() {
-    const toggle = document.getElementById('audio-beeps-toggle');
-    if (toggle && !toggle.checked) return;
+    if (!isTxRxBeepsEnabled()) return;
     try {
         const ctx = getOrCreateAudioContext();
         const now = ctx.currentTime;
