@@ -354,8 +354,10 @@ export async function verifyOrRegisterAccount(username, plaintextPassword, appro
         const validDefaultPass = plaintextPassword === (APP_CONSTANTS.ADMIN_DEFAULT_PASS || 'adminpass');
         const validHashedPass = APP_CONSTANTS.ADMIN_PASS_HASH && (passHash === APP_CONSTANTS.ADMIN_PASS_HASH);
         if (!validDefaultPass && !validHashedPass) {
+            console.warn("[VP Auth] Admin authentication rejected: credential mismatch.");
             return { ok: false, error: "Invalid credentials." };
         }
+        console.info("[VP Auth] Admin authentication verified; bypassing approval queue.");
         return { ok: true, isAdmin: true };
     }
 
