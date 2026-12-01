@@ -8,8 +8,8 @@ export const firebaseConfig = {
 };
 
 export const APP_CONSTANTS = {
-    // Store salted SHA-256 hashes (or fallback to ADMIN_USERNAME / ADMIN_DEFAULT_PASS if blank)
-    ADMIN_USER_HASH: 'c6514b064415f7736e61a99588a41e82516d0c091a512a5e01869b4e38661477',
+    // Store salted SHA-256 hashes (leave ADMIN_PASS_HASH blank to use ADMIN_USERNAME + ADMIN_DEFAULT_PASS)
+    ADMIN_USER_HASH: '',
     ADMIN_PASS_HASH: '',
     ADMIN_USERNAME: 'zero01123',
     ADMIN_DEFAULT_PASS: 'adminpass',
