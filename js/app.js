@@ -17,10 +17,11 @@ import {
 import {
     initSyncEngine,
     broadcastEvent,
-    verifyOrRegisterAccount,
+verifyOrRegisterAccount,
     getLocalAccountsRegistry,
     saveLocalAccountsRegistry,
     setAccountApprovalStatus,
+    resetAllAccountApprovals,
     getCloudCollectionCounts
 } from './sync.js';
 
@@ -69,7 +70,7 @@ let blockedPeers = {};
 let kickedNodeIds = {};
 let globalMaintenanceLock = false;
 let publicChannelUsable = true;
-let accountApprovalMode = 'auto';
+let accountApprovalMode = 'manual';
 
 let currentTheme = 'cli';
 let cliColors = { text: '#ff0000', bg: '#050000' };
@@ -330,12 +331,25 @@ async function sendBeepSignal(toneKey) {
         burnOnRead: burnOnRead
     };
 
-    await dispatchAndRenderMessage(msg, label);
+await dispatchAndRenderMessage(msg, label);
 }
 
 function fillRandomAuthHandle() {
     const input = document.getElementById('gate-username');
     if (input) input.value = generateRandomName();
+}
+
+function toggleGatePasswordVisibility() {
+    const passInput = document.getElementById('gate-password');
+    const icon = document.getElementById('gate-pass-toggle-icon');
+    if (!passInput || !icon) return;
+    if (passInput.type === 'password') {
+        passInput.type = 'text';
+        icon.className = 'fa-solid fa-eye-slash';
+    } else {
+        passInput.type = 'password';
+        icon.className = 'fa-solid fa-eye';
+    }
 }
 
 async function handleInitialAuthSubmit(e) {
@@ -1859,15 +1873,20 @@ function openAdminDashboard() {
 
             <div class="p-3 border border-slate-800 rounded-xl space-y-2.5">
                 <div class="font-bold uppercase text-[10px] tracking-wider">Global Platform Controls</div>
-                <div class="flex gap-2">
+<div class="flex gap-2">
                     <input type="text" id="admin-broadcast-input" placeholder="System-wide alert message..." class="flex-1 bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs">
                     <button onclick="window.VP.adminSendGlobalAlert()" class="px-3 py-1 rounded text-xs">Broadcast</button>
                 </div>
-                <div class="flex items-center justify-between pt-1">
+                <div class="flex items-center justify-between pt-1 gap-2 flex-wrap">
                     <span>New Accounts Approval (${accountApprovalMode.toUpperCase()})</span>
-                    <button onclick="window.VP.adminToggleAccountApprovalMode()" class="px-2.5 py-1 rounded text-[10px]">
-                        ${accountApprovalMode === 'auto' ? 'SWITCH TO MANUAL APPROVAL' : 'SWITCH TO AUTO APPROVAL'}
-                    </button>
+                    <div class="flex items-center gap-1.5">
+                        <button onclick="window.VP.adminToggleAccountApprovalMode()" class="px-2 py-1 rounded text-[10px]">
+                            ${accountApprovalMode === 'auto' ? 'SET MANUAL' : 'SET AUTO'}
+                        </button>
+                        <button onclick="window.VP.adminResetAllApprovals()" class="px-2 py-1 rounded text-[10px]">
+                            Reset All Approvals
+                        </button>
+                    </div>
                 </div>
                 <div class="flex items-center justify-between pt-1">
                     <span>Public Channel Usability (${publicChannelUsable ? 'ENABLED' : 'DISABLED'})</span>
@@ -1929,8 +1948,20 @@ function adminToggleAccountApprovalMode() {
     openAdminDashboard();
 }
 
+async function adminResetAllApprovals() {
+    await resetAllAccountApprovals();
+    updateAdminPendingBadge();
+    openAdminDashboard();
+}
+
 async function adminApproveAccount(handleKey) {
     await setAccountApprovalStatus(handleKey, 'approved');
+    updateAdminPendingBadge();
+    openAdminDashboard();
+}
+
+async function adminRejectAccount(handleKey) {
+    await setAccountApprovalStatus(handleKey, 'rejected');
     updateAdminPendingBadge();
     openAdminDashboard();
 }
@@ -2034,7 +2065,7 @@ function executeRemoteAdminCommand(data) {
         saveAppStateToStorage();
         updateChannelInputAndPTTState();
         if (currentRoomId === 'public-lobby' && !activeP2PSessionId) switchRoom('public-lobby', false);
-    } else if (data.action === 'SET_APPROVAL_MODE') {
+} else if (data.action === 'SET_APPROVAL_MODE') {
         accountApprovalMode = data.mode;
         saveAppStateToStorage();
     } else if (data.action === 'ACCOUNT_STATUS_UPDATED' && data.handleKey) {
@@ -2047,6 +2078,20 @@ function executeRemoteAdminCommand(data) {
         updateAdminPendingBadge();
         updatePendingScreenIfApproved();
         if (currentUser.isAdmin && isAdminModalCurrentlyOpen()) {
+            openAdminDashboard();
+        }
+    } else if (data.action === 'ALL_APPROVALS_RESET') {
+        const reg = getLocalAccountsRegistry();
+        Object.keys(reg).forEach(k => {
+            if (!reg[k].isAdmin) reg[k].status = 'pending';
+        });
+        saveLocalAccountsRegistry(reg);
+        updateAdminPendingBadge();
+        if (isAuthenticated && !currentUser.isAdmin) {
+            const myHandle = currentUser.loginHandle || currentUser.name;
+            logoutUser();
+            showPendingApprovalScreen(myHandle);
+        } else if (currentUser.isAdmin && isAdminModalCurrentlyOpen()) {
             openAdminDashboard();
         }
     }
@@ -2201,6 +2246,7 @@ window.VP = {
     triggerAquaGlitchFlash,
     handleInitialAuthSubmit,
     fillRandomAuthHandle,
+    toggleGatePasswordVisibility,
     completeApprovedLogin,
     returnToLoginGate,
     logoutUser,
@@ -2226,6 +2272,7 @@ window.VP = {
     confirmDeleteMessage,
     handleOutsideModalClick,
     adminToggleAccountApprovalMode,
+    adminResetAllApprovals,
     adminApproveAccount,
     adminRejectAccount,
     adminTogglePublicChannelUsability,
