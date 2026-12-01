@@ -1,4 +1,4 @@
-// VoicePulse Core Application Controller - Version 0017
+// VoicePulse Core Application Controller - Version 0018
 import { APP_CONSTANTS, generateRandomName } from './config.js';
 import { initE2EEKeys, encryptPayload, decryptPayload } from './crypto.js';
 import {
@@ -11,6 +11,7 @@ import {
     beginPTTRecording,
     endPTTRecording,
     playBeepNotification,
+    playPTTStartBeep,
     playPTTClosingDoubleBeep,
     playTonePattern,
     setOnClipReadyCallback
@@ -19,6 +20,7 @@ import {
     initSyncEngine,
     broadcastEvent,
     verifyOrRegisterAccount,
+    updateUserPassword,
     getLocalAccountsRegistry,
     saveLocalAccountsRegistry,
     setAccountApprovalStatus,
@@ -26,7 +28,7 @@ import {
     getCloudCollectionCounts
 } from './sync.js';
 
-const STORAGE_STATE_KEY = 'vp_persistent_vault_state_v17';
+const STORAGE_STATE_KEY = 'vp_persistent_vault_state_v18';
 
 let isAuthenticated = false;
 let pendingUserHandle = null;
@@ -71,7 +73,6 @@ let blockedPeers = {};
 let kickedNodeIds = {};
 let globalMaintenanceLock = false;
 let publicChannelUsable = true;
-// Default to 'manual' so new users MUST be approved by Admin before logging in
 let accountApprovalMode = 'manual';
 
 let currentTheme = 'cli';
@@ -90,6 +91,128 @@ function togglePasswordVisibility(inputId, iconId) {
         input.type = 'password';
         if (icon) icon.className = 'fa-solid fa-eye';
     }
+}
+
+/* --- Consolidated Account Dropdown Menu --- */
+function toggleAccountMenu(e) {
+    if (e) e.stopPropagation();
+    const menu = document.getElementById('account-dropdown-menu');
+    if (menu) menu.classList.toggle('hidden');
+}
+
+function closeAccountMenu() {
+    const menu = document.getElementById('account-dropdown-menu');
+    if (menu) menu.classList.add('hidden');
+}
+
+/* --- Edit Profile & Change Password --- */
+function openEditProfileModal() {
+    closeAccountMenu();
+    const overlay = document.getElementById('modal-overlay');
+    const activeHandle = currentUser.loginHandle || currentUser.name;
+    document.getElementById('modal-title').textContent = 'Edit User Profile';
+    document.getElementById('modal-desc').textContent = 'Generated handles are read-only. You can generate a new random handle or change your password.';
+    document.getElementById('modal-content').innerHTML = `
+        <div class="space-y-4 text-xs">
+            <div>
+                <label class="text-[11px] font-bold uppercase block mb-1">Active Handle (Read-Only)</label>
+                <div class="flex gap-2">
+                    <input type="text" id="profile-handle-display" value="${activeHandle}" readonly
+                        class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs font-mono opacity-85 cursor-not-allowed">
+                    <button type="button" onclick="window.VP.regenerateSessionHandle()" class="px-3 py-2 rounded-xl text-[11px] font-bold shrink-0">
+                        <i class="fa-solid fa-dice mr-1"></i>New Random
+                    </button>
+                </div>
+            </div>
+            <div class="p-3 border border-slate-800 rounded-xl flex items-center justify-between">
+                <div>
+                    <div class="font-bold text-xs">Account Passphrase</div>
+                    <div class="text-[10px] font-mono opacity-75">Update your SHA-256 salted credential</div>
+                </div>
+                <button type="button" onclick="window.VP.openChangePasswordModal()" class="px-3 py-1.5 rounded-lg text-xs font-bold">
+                    <i class="fa-solid fa-key mr-1"></i>Change Pwd
+                </button>
+            </div>
+        </div>
+    `;
+    document.getElementById('modal-cancel').classList.add('hidden');
+    document.getElementById('modal-confirm').textContent = 'Done';
+    document.getElementById('modal-confirm').onclick = closeModal;
+    overlay.classList.remove('hidden');
+}
+
+function regenerateSessionHandle() {
+    let candidate = generateRandomName();
+    const reg = getLocalAccountsRegistry();
+    let guard = 0;
+    while (reg[candidate.toLowerCase()] && guard < 20) {
+        candidate = generateRandomName();
+        guard++;
+    }
+    currentUser.name = candidate;
+    currentUser.loginHandle = candidate;
+    document.getElementById('user-name-display').textContent = currentUser.name;
+    const inputEl = document.getElementById('profile-handle-display');
+    if (inputEl) inputEl.value = candidate;
+    saveAppStateToStorage();
+    broadcastPresence();
+}
+
+function openChangePasswordModal() {
+    const overlay = document.getElementById('modal-overlay');
+    document.getElementById('modal-title').textContent = 'Change Password';
+    document.getElementById('modal-desc').textContent = 'Enter your current password and choose a new password.';
+    document.getElementById('modal-content').innerHTML = `
+        <div class="space-y-3 text-xs">
+            <div>
+                <label class="font-bold block mb-1">Current Password</label>
+                <div class="relative flex items-center">
+                    <input type="password" id="curr-pwd-input" placeholder="Current password" class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-3.5 pr-10 py-2 text-xs font-mono">
+                    <button type="button" onclick="window.VP.togglePasswordVisibility('curr-pwd-input', 'curr-pwd-eye')" class="absolute right-2 px-2 py-1 text-[11px]">
+                        <i id="curr-pwd-eye" class="fa-solid fa-eye"></i>
+                    </button>
+                </div>
+            </div>
+            <div>
+                <label class="font-bold block mb-1">New Password</label>
+                <div class="relative flex items-center">
+                    <input type="password" id="new-pwd-input" placeholder="New password" class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-3.5 pr-10 py-2 text-xs font-mono">
+                    <button type="button" onclick="window.VP.togglePasswordVisibility('new-pwd-input', 'new-pwd-eye')" class="absolute right-2 px-2 py-1 text-[11px]">
+                        <i id="new-pwd-eye" class="fa-solid fa-eye"></i>
+                    </button>
+                </div>
+            </div>
+            <div>
+                <label class="font-bold block mb-1">Confirm New Password</label>
+                <input type="password" id="confirm-pwd-input" placeholder="Repeat new password" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs font-mono">
+            </div>
+        </div>
+    `;
+    document.getElementById('modal-cancel').classList.remove('hidden');
+    document.getElementById('modal-cancel').onclick = openEditProfileModal;
+    document.getElementById('modal-confirm').textContent = 'Update Password';
+    document.getElementById('modal-confirm').onclick = async function() {
+        const currPwd = document.getElementById('curr-pwd-input').value;
+        const newPwd = document.getElementById('new-pwd-input').value;
+        const confPwd = document.getElementById('confirm-pwd-input').value;
+        if (!currPwd || !newPwd) {
+            showToast('Current and new passwords are required.', 'error');
+            return;
+        }
+        if (newPwd !== confPwd) {
+            showToast('New password confirmation does not match.', 'error');
+            return;
+        }
+        const handleForAuth = currentUser.isAdmin ? APP_CONSTANTS.ADMIN_USERNAME : (currentUser.loginHandle || currentUser.name);
+        const res = await updateUserPassword(handleForAuth, currPwd, newPwd);
+        if (!res.ok) {
+            showToast(res.error, 'error');
+            return;
+        }
+        closeModal();
+        showToast('Password updated successfully.');
+    };
+    overlay.classList.remove('hidden');
 }
 
 /* --- Persistent Aqua-Black Optical Glitch Flash (1.5 Seconds) --- */
@@ -186,7 +309,6 @@ function loadAppStateFromStorage() {
         }
 
         if (saved.isAuthenticated && saved.currentUser && saved.currentUser.name) {
-            // Re-verify non-admin approval status on page load
             if (!saved.currentUser.isAdmin) {
                 const reg = getLocalAccountsRegistry();
                 const key = (saved.currentUser.loginHandle || saved.currentUser.name).toLowerCase();
@@ -248,7 +370,7 @@ window.onload = async function() {
         restoreAuthenticatedSessionUI();
     }
 
-    updateBootProgress(100, 'Vault v0017 ready.');
+    updateBootProgress(100, 'Vault v0018 ready.');
     setTimeout(dismissBootSplash, 350);
 
     setInterval(() => {
@@ -286,6 +408,7 @@ function restoreAuthenticatedSessionUI() {
 }
 
 function logoutUser() {
+    closeAccountMenu();
     if (isAuthenticated) {
         broadcastEvent({ type: 'USER_LEAVE', user: currentUser, roomId: currentRoomId });
     }
@@ -310,6 +433,11 @@ function setupOutsideClickForMenus() {
         const menu = document.getElementById('beep-upward-menu');
         if (wrapper && menu && !wrapper.contains(e.target)) {
             menu.classList.add('hidden');
+        }
+        const accWrapper = document.getElementById('account-menu-wrapper');
+        const accMenu = document.getElementById('account-dropdown-menu');
+        if (accWrapper && accMenu && !accWrapper.contains(e.target)) {
+            accMenu.classList.add('hidden');
         }
     });
 }
@@ -361,7 +489,15 @@ async function sendBeepSignal(toneKey) {
 
 function fillRandomAuthHandle() {
     const input = document.getElementById('gate-username');
-    if (input) input.value = generateRandomName();
+    if (!input) return;
+    const reg = getLocalAccountsRegistry();
+    let candidate = generateRandomName();
+    let attempts = 0;
+    while (reg[candidate.toLowerCase()] && attempts < 20) {
+        candidate = generateRandomName();
+        attempts++;
+    }
+    input.value = candidate;
 }
 
 async function handleInitialAuthSubmit(e) {
@@ -373,7 +509,7 @@ async function handleInitialAuthSubmit(e) {
     if (!handleInput || !passInput) return;
     errBox.classList.add('hidden');
 
-    const res = await verifyOrRegisterAccount(handleInput, passInput, accountApprovalMode);
+    const res = await verifyOrRegisterAccount(handleInput, passInput, accountApprovalMode, 'register');
     if (!res.ok) {
         if (res.pending) {
             showPendingApprovalScreen(res.handle || handleInput);
@@ -434,6 +570,7 @@ function returnToLoginGate() {
     const screen = document.getElementById('pending-approval-screen');
     screen.classList.add('hidden');
     screen.classList.remove('flex');
+    fillRandomAuthHandle();
     document.getElementById('auth-gate').classList.remove('hidden');
 }
 
@@ -656,7 +793,7 @@ async function handleIncomingData(data) {
                         const ind = document.getElementById('ptt-live-indicator');
                         if (data.isSpeaking) {
                             ind.textContent = `[LIVE PTT: ${u.name}]`;
-                            playBeepNotification(620, 0.05);
+                            if (data.userId !== currentUser.id) playPTTStartBeep();
                         } else {
                             ind.textContent = 'AES-GCM-256 E2EE';
                             if (data.userId !== currentUser.id) {
@@ -814,7 +951,7 @@ async function startSpeaking() {
 
     document.getElementById('ptt-btn-text').textContent = 'TX LIVE...';
     document.getElementById('ptt-live-indicator').textContent = '[TRANSMITTING PTT AUDIO...]';
-    playBeepNotification(640, 0.08);
+    playPTTStartBeep();
 
     await beginPTTRecording();
     broadcastEvent({ type: 'PTT_STATE', userId: currentUser.id, isSpeaking: true, roomId: currentRoomId });
@@ -1653,7 +1790,6 @@ function scrollToBottomChat() {
     container.scrollTop = container.scrollHeight;
 }
 
-/* --- Hide User Count on Public Channels for Non-Admins --- */
 function updateOnlineCounter() {
     const countWrapper = document.getElementById('online-count-wrapper');
     const countSpan = document.getElementById('online-count');
@@ -1745,14 +1881,15 @@ function renderOnlineUsers() {
 }
 
 function openSwitchUserModal() {
+    closeAccountMenu();
     const overlay = document.getElementById('modal-overlay');
-    document.getElementById('modal-title').textContent = 'Authenticate / Switch Identity';
-    document.getElementById('modal-desc').textContent = `Enter your username and password. Registration mode: ${accountApprovalMode.toUpperCase()}.`;
+    document.getElementById('modal-title').textContent = 'Switch User Identity';
+    document.getElementById('modal-desc').textContent = `Enter an existing approved handle or Administrator credentials to switch sessions.`;
     document.getElementById('modal-content').innerHTML = `
         <div class="space-y-3">
             <div>
                 <label class="text-xs font-bold block mb-1">Username / Handle</label>
-                <input type="text" id="auth-handle-input" value="${currentUser.name}" placeholder="Username" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-slate-100 focus:outline-none font-mono">
+                <input type="text" id="auth-handle-input" placeholder="Existing username" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-slate-100 focus:outline-none font-mono">
             </div>
             <div>
                 <label class="text-xs font-bold block mb-1">Password</label>
@@ -1768,7 +1905,7 @@ function openSwitchUserModal() {
     `;
     document.getElementById('modal-cancel').classList.remove('hidden');
     document.getElementById('modal-cancel').onclick = closeModal;
-    document.getElementById('modal-confirm').textContent = 'Authenticate';
+    document.getElementById('modal-confirm').textContent = 'Switch';
     document.getElementById('modal-confirm').onclick = async function() {
         const handle = document.getElementById('auth-handle-input').value.trim();
         const pass = document.getElementById('auth-password-input').value;
@@ -1776,7 +1913,7 @@ function openSwitchUserModal() {
             showToast('Both username and password are required.', 'error');
             return;
         }
-        const res = await verifyOrRegisterAccount(handle, pass, accountApprovalMode);
+        const res = await verifyOrRegisterAccount(handle, pass, accountApprovalMode, 'login');
         if (!res.ok) {
             closeModal();
             if (res.pending) {
@@ -2234,9 +2371,9 @@ function openCreateRoomModal() {
 }
 
 function updateTabTitleAlert() {
-    document.title = '[NEW ACTIVITY] - VoicePulse v0017';
+    document.title = '[NEW ACTIVITY] - VoicePulse v0018';
     window.addEventListener('focus', () => {
-        document.title = 'VoicePulse v0017 - Anonymity-First PTT & E2EE Vault';
+        document.title = 'VoicePulse v0018 - Anonymity-First PTT & E2EE Vault';
     }, { once: true });
 }
 
@@ -2262,6 +2399,10 @@ function showToast(msg, type = 'notice') {
 
 window.VP = {
     togglePasswordVisibility,
+    toggleAccountMenu,
+    openEditProfileModal,
+    regenerateSessionHandle,
+    openChangePasswordModal,
     triggerAquaGlitchFlash,
     handleInitialAuthSubmit,
     fillRandomAuthHandle,
