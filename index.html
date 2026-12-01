@@ -26,9 +26,33 @@
 </head>
 <body id="app-body" class="bg-darkbg text-slate-100 h-[100dvh] max-h-[100dvh] flex flex-col overflow-hidden transition-colors duration-300 cli-font cli-mode">
 
+    <!-- PERSISTENT TOP-RIGHT BLACK + AQUA OUTLINE EYE BUTTON (TOP Z-INDEX) -->
+    <button type="button" id="persistent-aqua-eye-btn" onclick="window.VP.triggerAquaGlitchFlash()"
+        class="fixed top-2 right-2 z-[9999] w-8 h-8 rounded-lg flex items-center justify-center transition-transform active:scale-90 cursor-pointer"
+        title="Trigger Optical Aqua Pulse">
+        <i class="fa-solid fa-eye text-xs"></i>
+    </button>
+
+    <!-- BOOT SPLASH ANIMATION & COMPONENT LOADING PROGRESS BAR -->
+    <div id="boot-splash-overlay" class="fixed inset-0 z-[9990] bg-darkbg flex flex-col items-center justify-center p-6 transition-opacity duration-300">
+        <div class="w-full max-w-sm flex flex-col items-center text-center space-y-5">
+            <div id="boot-flash-icon" class="w-16 h-16 rounded-2xl border-2 flex items-center justify-center text-2xl animate-pulse">
+                <i class="fa-solid fa-shield-halved"></i>
+            </div>
+            <div>
+                <h1 class="font-bold text-lg tracking-wider uppercase">VoicePulse Vault</h1>
+                <p id="boot-status-label" class="text-[11px] font-mono opacity-80 mt-1">Initializing cryptographic subsystems...</p>
+            </div>
+            <div class="w-full h-2.5 rounded-full border overflow-hidden p-0.5">
+                <div id="boot-progress-bar" class="h-full rounded-full transition-all duration-200" style="width: 10%;"></div>
+            </div>
+            <div id="boot-percent-label" class="text-[10px] font-mono opacity-75">10%</div>
+        </div>
+    </div>
+
     <!-- MANDATORY INITIAL LOGIN / AUTHENTICATION GATE -->
-    <div id="auth-gate" class="fixed inset-0 z-50 bg-darkbg flex flex-col items-center justify-center p-4">
-        <div class="bg-cardbg border border-slate-700 rounded-2xl p-6 w-full max-w-md shadow-2xl space-y-5">
+    <div id="auth-gate" class="fixed inset-0 z-50 bg-darkbg flex flex-col items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-cardbg border border-slate-700 rounded-2xl p-6 w-full max-w-md shadow-2xl space-y-5 pr-10 sm:pr-6">
             <div class="flex items-center justify-between border-b border-slate-800 pb-4">
                 <div class="flex items-center gap-3">
                     <div class="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center border border-indigo-400/30">
@@ -39,14 +63,9 @@
                         <p class="text-[11px] opacity-75">Zero-Metadata E2EE Authentication Gate</p>
                     </div>
                 </div>
-                <div class="flex items-center gap-1.5">
-                    <button type="button" onclick="window.VP.toggleThemeMode()" class="px-2.5 py-1.5 rounded text-[11px] font-bold border" title="Toggle CLI / Modern">
-                        <i class="fa-solid fa-sliders"></i>
-                    </button>
-                    <button type="button" onclick="window.VP.openCLIColorModal()" class="px-2.5 py-1.5 rounded text-[11px] font-bold border" title="CLI Phosphor Color">
-                        <i class="fa-solid fa-palette"></i>
-                    </button>
-                </div>
+                <button type="button" onclick="window.VP.openCLIColorModal()" class="px-2.5 py-1.5 rounded text-[11px] font-bold border" title="Theme & Phosphor Settings">
+                    <i class="fa-solid fa-palette"></i>
+                </button>
             </div>
 
             <form id="initial-login-form" onsubmit="window.VP.handleInitialAuthSubmit(event)" class="space-y-4">
@@ -84,6 +103,59 @@
         </div>
     </div>
 
+    <!-- PENDING ACCOUNT APPROVAL INFORMATIONAL SCREEN -->
+    <div id="pending-approval-screen" class="fixed inset-0 z-[60] bg-darkbg hidden flex-col items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-cardbg border border-slate-700 rounded-2xl p-6 w-full max-w-xl shadow-2xl space-y-5">
+            <!-- Live Status Banner -->
+            <div id="approval-status-banner" class="p-3.5 rounded-xl border-2 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                    <i id="approval-status-icon" class="fa-solid fa-hourglass-half text-base"></i>
+                    <div>
+                        <div id="approval-status-title" class="font-bold text-xs uppercase tracking-wider">Account Status: Under Review</div>
+                        <div id="approval-status-sub" class="text-[11px] font-mono opacity-85">Awaiting administrator verification for handle: <span id="pending-handle-label" class="font-bold">---</span></div>
+                    </div>
+                </div>
+                <button type="button" id="approval-login-now-btn" onclick="window.VP.completeApprovedLogin()" class="hidden px-3.5 py-2 rounded-xl text-xs font-bold shrink-0">
+                    <i class="fa-solid fa-right-to-bracket mr-1"></i> Log In Now
+                </button>
+            </div>
+
+            <!-- Platform Architecture & Operational Instructions -->
+            <div class="space-y-3 text-xs">
+                <h2 class="font-bold text-sm uppercase tracking-wider border-b border-slate-800 pb-2">VoicePulse Operational Briefing & Features</h2>
+                <p class="opacity-85 leading-relaxed">
+                    Your identity hash has been queued for manual clearance. Once approved by an administrator, this banner will update automatically so you can enter the vault immediately without refreshing.
+                </p>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 font-mono text-[11px]">
+                    <div class="p-3 border border-slate-800 rounded-xl space-y-1">
+                        <div class="font-bold"><i class="fa-solid fa-lock mr-1.5"></i>Zero-Metadata E2EE</div>
+                        <p class="opacity-75 text-[10px]">All messages, files, and audio clips are encrypted client-side with AES-GCM-256 before relay.</p>
+                    </div>
+                    <div class="p-3 border border-slate-800 rounded-xl space-y-1">
+                        <div class="font-bold"><i class="fa-solid fa-walkie-talkie mr-1.5"></i>Private & P2P PTT</div>
+                        <p class="opacity-75 text-[10px]">Hold PTT or Spacebar in password-protected rooms and multi-peer P2P channels for live voice.</p>
+                    </div>
+                    <div class="p-3 border border-slate-800 rounded-xl space-y-1">
+                        <div class="font-bold"><i class="fa-solid fa-fire mr-1.5"></i>72h TTL & 120s Autoburn</div>
+                        <p class="opacity-75 text-[10px]">Configurable self-destruct timers purge transmissions automatically after reading or playback.</p>
+                    </div>
+                    <div class="p-3 border border-slate-800 rounded-xl space-y-1">
+                        <div class="font-bold"><i class="fa-solid fa-user-secret mr-1.5"></i>Zero-Discovery Privacy</div>
+                        <p class="opacity-75 text-[10px]">Public channels mask senders as ANON and redact user rosters. Connect P2P via exact handle.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="border-t border-slate-800 pt-3 flex items-center justify-between">
+                <span class="text-[10px] font-mono opacity-75">Listening for real-time clearance signal...</span>
+                <button type="button" onclick="window.VP.returnToLoginGate()" class="px-3 py-1.5 rounded-xl text-xs font-bold border cli-tab-inactive">
+                    <i class="fa-solid fa-arrow-left mr-1"></i> Back to Login
+                </button>
+            </div>
+        </div>
+    </div>
+
     <!-- MODAL & OVERLAY SYSTEM -->
     <div id="modal-overlay" onclick="window.VP.handleOutsideModalClick(event)" class="fixed inset-0 bg-black/80 z-50 flex items-center justify-center hidden backdrop-blur-sm">
         <div id="modal-box" class="bg-cardbg border border-slate-700 rounded-2xl p-6 w-[500px] max-w-[92%] shadow-2xl transform transition-all">
@@ -97,8 +169,8 @@
         </div>
     </div>
 
-    <!-- TOP NAVIGATION BAR -->
-    <header id="app-header" class="bg-cardbg border-b border-slate-800 px-4 py-2 flex items-center justify-between shrink-0 transition-colors">
+    <!-- TOP NAVIGATION BAR (Extra right padding pr-12 keeps controls clear of persistent top-right eye button) -->
+    <header id="app-header" class="bg-cardbg border-b border-slate-800 pl-4 pr-12 py-2 flex items-center justify-between shrink-0 transition-colors">
         <div class="flex items-center space-x-3">
             <button onclick="window.VP.toggleSidebarCollapse()" id="sidebar-toggle-btn" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-300 transition" title="Toggle Sidebar">
                 <i class="fa-solid fa-bars text-xs"></i>
@@ -116,20 +188,20 @@
         </div>
 
         <div class="flex items-center gap-1.5 flex-wrap justify-end">
-            <button onclick="window.VP.toggleThemeMode()" id="theme-toggle-btn" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 rounded-xl text-xs font-medium transition flex items-center gap-1.5" title="Switch Theme">
-                <i id="theme-icon" class="fa-solid fa-sliders"></i> <span id="theme-name" class="hidden md:inline">Modern Mode</span>
-            </button>
-
-            <button onclick="window.VP.openCLIColorModal()" id="colorwheel-btn" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 rounded-xl text-xs font-medium transition flex items-center" title="CLI Phosphor Customizer">
-                <i class="fa-solid fa-palette"></i>
+            <button onclick="window.VP.openCLIColorModal()" id="colorwheel-btn" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 rounded-xl text-xs font-medium transition flex items-center gap-1.5" title="Theme & Phosphor Customizer">
+                <i class="fa-solid fa-palette"></i> <span class="hidden lg:inline">Theme</span>
             </button>
 
             <button onclick="window.VP.openDirectConnectModal()" id="p2p-btn-header" class="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold transition flex items-center gap-1.5">
                 <i class="fa-solid fa-satellite-dish"></i> <span class="hidden md:inline">Direct P2P</span>
             </button>
 
-            <button onclick="window.VP.openSwitchUserModal()" id="switch-user-btn-header" class="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-semibold transition flex items-center gap-1.5">
-                <i class="fa-solid fa-user-lock"></i> <span class="hidden md:inline">Switch User</span>
+            <button onclick="window.VP.openSwitchUserModal()" id="switch-user-btn-header" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 rounded-xl text-xs font-semibold transition flex items-center gap-1.5" title="Switch User">
+                <i class="fa-solid fa-user-pen"></i> <span class="hidden md:inline">Switch</span>
+            </button>
+
+            <button onclick="window.VP.logoutUser()" id="logout-btn-header" class="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-semibold transition flex items-center gap-1.5" title="Log Out & Lock Vault">
+                <i class="fa-solid fa-right-from-bracket"></i> <span class="hidden md:inline">Log Out</span>
             </button>
 
             <button onclick="window.VP.openAdminDashboard()" id="admin-console-btn" class="hidden px-2.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-semibold transition items-center gap-1.5 relative">
@@ -143,17 +215,17 @@
                 </div>
                 <div class="text-left">
                     <div id="user-name-display" class="text-[11px] font-semibold text-slate-200 font-mono leading-tight">Locked</div>
-                    <div class="text-[8px] text-emerald-400 flex items-center gap-1 leading-tight">PERSISTENT</div>
+                    <div class="text-[8px] text-emerald-400 flex items-center gap-1 leading-tight">ONLINE</div>
                 </div>
             </div>
             
             <button onclick="window.VP.leaveRoom()" id="leave-room-btn" class="hidden px-2 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-medium transition items-center gap-1" title="Leave Channel">
-                <i class="fa-solid fa-arrow-right-from-bracket"></i>
+                <i class="fa-solid fa-door-open"></i>
             </button>
         </div>
     </header>
 
-    <!-- MAIN WORKSPACE (min-h-0 guarantees children never overflow short screens) -->
+    <!-- MAIN WORKSPACE -->
     <div class="flex-1 flex min-h-0 overflow-hidden">
 
         <!-- Left Collapsible Sidebar -->
@@ -213,18 +285,15 @@
                         <i class="fa-solid fa-comments mr-1"></i> Feed <span id="chat-badge" class="ml-1 px-1.5 py-0.2 rounded text-[10px]" style="display:none;">0</span>
                     </button>
                     <button onclick="window.VP.switchTab('users')" id="tab-btn-users" class="px-2.5 py-1 rounded-lg text-xs font-semibold transition cli-tab-inactive">
-                        <i class="fa-solid fa-users mr-1"></i> Users (<span id="online-count">1</span>)
+                        <i class="fa-solid fa-users mr-1"></i> Users<span id="online-count-wrapper"> (<span id="online-count">1</span>)</span>
                     </button>
                 </div>
             </div>
 
-            <!-- Flex-1 min-h-0 container ensures footer is NEVER pushed off-screen -->
             <div class="flex-1 flex flex-col min-h-0 relative overflow-hidden">
 
-                <!-- TAB 1: EPHEMERAL CHAT & VOICE CLIP FEED (Standard Flex Column) -->
+                <!-- TAB 1: EPHEMERAL CHAT & VOICE CLIP FEED -->
                 <div id="tab-content-feed" class="flex-1 flex flex-col min-h-0 bg-darkbg">
-                    
-                    <!-- Scrollable Messages Area -->
                     <div id="chat-messages" class="flex-1 min-h-0 overflow-y-auto p-4 space-y-2.5"></div>
 
                     <!-- PERSISTENT PINNED FOOTER BAR -->
