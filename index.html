@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>VoicePulse - Anonymity-First PTT & E2EE Vault</title>
+    <title>VoicePulse v0017 - Anonymity-First PTT & E2EE Vault</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
@@ -40,7 +40,7 @@
                 <i class="fa-solid fa-shield-halved"></i>
             </div>
             <div>
-                <h1 class="font-bold text-lg tracking-wider uppercase">VoicePulse Vault</h1>
+                <h1 class="font-bold text-lg tracking-wider uppercase">VoicePulse Vault <span class="text-xs opacity-70">v0017</span></h1>
                 <p id="boot-status-label" class="text-[11px] font-mono opacity-80 mt-1">Initializing cryptographic subsystems...</p>
             </div>
             <div class="w-full h-2.5 rounded-full border overflow-hidden p-0.5">
@@ -59,7 +59,7 @@
                         <i class="fa-solid fa-shield-halved text-white text-lg"></i>
                     </div>
                     <div>
-                        <h1 class="font-bold text-base tracking-tight">VoicePulse Vault</h1>
+                        <h1 class="font-bold text-base tracking-tight">VoicePulse Vault <span class="text-[10px] font-mono opacity-70">v0017</span></h1>
                         <p class="text-[11px] opacity-75">Zero-Metadata E2EE Authentication Gate</p>
                     </div>
                 </div>
@@ -76,7 +76,7 @@
                             <i class="fa-solid fa-dice mr-1"></i>Randomize
                         </button>
                     </div>
-<input type="text" id="gate-username" required placeholder="Enter handle..." autocomplete="off"
+                    <input type="text" id="gate-username" required placeholder="Enter handle..." autocomplete="off"
                         class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 focus:outline-none font-mono">
                 </div>
 
@@ -85,13 +85,13 @@
                     <div class="relative flex items-center">
                         <input type="password" id="gate-password" required placeholder="Enter passphrase..."
                             class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-3.5 pr-10 py-2.5 text-xs text-slate-100 focus:outline-none font-mono">
-                        <button type="button" onclick="window.VP.toggleGatePasswordVisibility()" id="gate-pass-toggle-btn"
-                            class="absolute right-2 px-2 py-1 rounded text-[10px] border" title="Show/Hide Password">
-                            <i id="gate-pass-toggle-icon" class="fa-solid fa-eye"></i>
+                        <button type="button" onclick="window.VP.togglePasswordVisibility('gate-password', 'gate-pass-eye')"
+                            class="absolute right-2 px-2 py-1 rounded text-[11px] opacity-80 hover:opacity-100" title="Show/Hide Password">
+                            <i id="gate-pass-eye" class="fa-solid fa-eye"></i>
                         </button>
                     </div>
                     <p class="text-[10px] opacity-70 mt-1.5 font-mono">
-                        New handles register with SHA-256 salted verification (subject to Admin approval mode).
+                        New handles require Administrator approval before vault access is granted.
                     </p>
                 </div>
 
@@ -130,7 +130,7 @@
             <div class="space-y-3 text-xs">
                 <h2 class="font-bold text-sm uppercase tracking-wider border-b border-slate-800 pb-2">VoicePulse Operational Briefing & Features</h2>
                 <p class="opacity-85 leading-relaxed">
-                    Your identity hash has been queued for manual clearance. Once approved by an administrator, this banner will update automatically so you can enter the vault immediately without refreshing.
+                    Your identity hash is locked until an administrator grants manual clearance. Once approved, this banner updates automatically so you can enter immediately.
                 </p>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 font-mono text-[11px]">
@@ -164,7 +164,7 @@
 
     <!-- MODAL & OVERLAY SYSTEM -->
     <div id="modal-overlay" onclick="window.VP.handleOutsideModalClick(event)" class="fixed inset-0 bg-black/80 z-50 flex items-center justify-center hidden backdrop-blur-sm">
-        <div id="modal-box" class="bg-cardbg border border-slate-700 rounded-2xl p-6 w-[500px] max-w-[92%] shadow-2xl transform transition-all">
+        <div id="modal-box" class="bg-cardbg border border-slate-700 rounded-2xl p-6 w-[520px] max-w-[92%] shadow-2xl transform transition-all">
             <h3 id="modal-title" class="text-xl font-bold mb-2 text-slate-100">Notice</h3>
             <p id="modal-desc" class="text-slate-300 text-xs mb-4">Description text here.</p>
             <div id="modal-content" class="mb-6"></div>
@@ -175,7 +175,7 @@
         </div>
     </div>
 
-    <!-- TOP NAVIGATION BAR (Extra right padding pr-12 keeps controls clear of persistent top-right eye button) -->
+    <!-- TOP NAVIGATION BAR -->
     <header id="app-header" class="bg-cardbg border-b border-slate-800 pl-4 pr-12 py-2 flex items-center justify-between shrink-0 transition-colors">
         <div class="flex items-center space-x-3">
             <button onclick="window.VP.toggleSidebarCollapse()" id="sidebar-toggle-btn" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-300 transition" title="Toggle Sidebar">
@@ -187,7 +187,7 @@
             </div>
             <div>
                 <h1 class="font-bold text-sm leading-tight tracking-tight text-white flex items-center gap-2">
-                    VoicePulse <span id="header-badge" class="text-[10px] bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 px-2 py-0.2 rounded-full font-normal">72h TTL</span>
+                    VoicePulse <span id="header-badge" class="text-[10px] bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 px-2 py-0.2 rounded-full font-normal">v0017</span>
                 </h1>
                 <p class="text-[10px] text-slate-400 hidden sm:block">Anonymity-First PTT & E2EE Ephemeral Vault</p>
             </div>
