@@ -31,6 +31,7 @@ import {
 const STORAGE_STATE_KEY = 'vp_persistent_vault_state_v18';
 
 let isAuthenticated = false;
+let initialAuthMode = 'login'; // 'login' or 'signup'
 let pendingUserHandle = null;
 let currentUser = {
     id: 'node_' + Math.random().toString(36).substring(2, 9),
