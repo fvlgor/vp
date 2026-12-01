@@ -1,4 +1,4 @@
-// VoicePulse Sync & Persistence Engine - Version 0017
+// VoicePulse Sync & Persistence Engine - Version 0018
 import { firebaseConfig, APP_CONSTANTS } from './config.js';
 import { hashStringSHA256 } from './crypto.js';
 
@@ -158,7 +158,6 @@ export async function getCloudCollectionCounts(localFallbackCounts = null) {
                 channels: chSnap.data().count
             };
         } catch (aggErr) {
-            // Fallback to getDocs if aggregation rules or SDK endpoint are blocked
             const [evDocs, accDocs, chDocs] = await Promise.all([
                 getDocs(collection(db, "vp_events")),
                 getDocs(collection(db, "vp_accounts")),
@@ -238,6 +237,47 @@ export function saveLocalAccountsRegistry(reg) {
     localStorage.setItem('vp_accounts_v1', JSON.stringify(reg));
 }
 
+export async function updateUserPassword(username, currentPlaintext, newPlaintext) {
+    const key = username.trim().toLowerCase();
+    const userHash = await hashStringSHA256(key + "_vp_user_salt");
+    const currentHash = await hashStringSHA256(currentPlaintext + "_vp_salt");
+    const newHash = await hashStringSHA256(newPlaintext + "_vp_salt");
+
+    const isAdminUser = (key === APP_CONSTANTS.ADMIN_USERNAME)
+        || (APP_CONSTANTS.ADMIN_USER_HASH && userHash === APP_CONSTANTS.ADMIN_USER_HASH);
+
+    if (isAdminUser) {
+        const expectedPassHash = APP_CONSTANTS.ADMIN_PASS_HASH
+            || await hashStringSHA256((APP_CONSTANTS.ADMIN_DEFAULT_PASS || 'adminpass') + "_vp_salt");
+        if (currentHash !== expectedPassHash && currentPlaintext !== APP_CONSTANTS.ADMIN_DEFAULT_PASS) {
+            return { ok: false, error: "Current password is incorrect." };
+        }
+        APP_CONSTANTS.ADMIN_PASS_HASH = newHash;
+        const reg = getLocalAccountsRegistry();
+        reg[key] = { handle: username.trim(), passwordHash: newHash, isAdmin: true, status: 'approved', createdAt: Date.now() };
+        saveLocalAccountsRegistry(reg);
+        return { ok: true };
+    }
+
+    const registry = getLocalAccountsRegistry();
+    if (!registry[key] || registry[key].passwordHash !== currentHash) {
+        return { ok: false, error: "Current password is incorrect." };
+    }
+
+    registry[key].passwordHash = newHash;
+    saveLocalAccountsRegistry(registry);
+
+    const db = await ensureFirestoreConnected();
+    if (db) {
+        try {
+            const { doc, updateDoc } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js");
+            await updateDoc(doc(db, "vp_accounts", key), { passwordHash: newHash });
+        } catch (e) {}
+    }
+
+    return { ok: true };
+}
+
 export async function setAccountApprovalStatus(handleKey, status) {
     const key = handleKey.trim().toLowerCase();
     const reg = getLocalAccountsRegistry();
@@ -302,12 +342,11 @@ export async function resetAllAccountApprovals() {
     });
 }
 
-export async function verifyOrRegisterAccount(username, plaintextPassword, approvalMode = 'manual') {
+export async function verifyOrRegisterAccount(username, plaintextPassword, approvalMode = 'manual', mode = 'register') {
     const key = username.trim().toLowerCase();
     const userHash = await hashStringSHA256(key + "_vp_user_salt");
     const passHash = await hashStringSHA256(plaintextPassword + "_vp_salt");
 
-    // Admin authentication check ("zero01123" / "adminpass" or configured hashes)
     const isAdminUser = (key === APP_CONSTANTS.ADMIN_USERNAME)
         || (APP_CONSTANTS.ADMIN_USER_HASH && userHash === APP_CONSTANTS.ADMIN_USER_HASH);
 
@@ -330,6 +369,10 @@ export async function verifyOrRegisterAccount(username, plaintextPassword, appro
             const snap = await getDoc(ref);
             if (snap.exists()) {
                 const data = snap.data();
+                // Deny creating a new account with an already-existent name
+                if (mode === 'register') {
+                    return { ok: false, error: `Handle "${username.trim()}" already exists. Choose a different random name or log in.` };
+                }
                 if (data.passwordHash !== passHash) {
                     return { ok: false, error: "Passphrase mismatch for existing handle." };
                 }
@@ -338,6 +381,8 @@ export async function verifyOrRegisterAccount(username, plaintextPassword, appro
                     return { ok: false, pending: true, handle: username.trim() };
                 }
                 return { ok: true, isAdmin: Boolean(data.isAdmin) };
+            } else if (registry[key] && mode === 'register') {
+                return { ok: false, error: `Handle "${username.trim()}" already exists. Generate another random name.` };
             } else {
                 const initialStatus = approvalMode === 'auto' ? 'approved' : 'pending';
                 const accountRecord = {
@@ -361,6 +406,9 @@ export async function verifyOrRegisterAccount(username, plaintextPassword, appro
     }
 
     if (registry[key]) {
+        if (mode === 'register') {
+            return { ok: false, error: `Handle "${username.trim()}" already exists. Generate another random name.` };
+        }
         if (registry[key].passwordHash !== passHash) {
             return { ok: false, error: "Passphrase mismatch for existing handle." };
         }
