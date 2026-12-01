@@ -21,10 +21,48 @@ body {
 }
 
 /* ==========================================================================
+   PERSISTENT TOP-RIGHT BLACK & AQUA EYE BUTTON
+   ========================================================================== */
+#persistent-aqua-eye-btn {
+    background-color: #000000 !important;
+    color: #00ffff !important;
+    border: 1.5px solid #00ffff !important;
+    box-shadow: 0 0 8px rgba(0, 255, 255, 0.35) !important;
+}
+
+#persistent-aqua-eye-btn i {
+    background-color: transparent !important;
+    color: #00ffff !important;
+}
+
+/* ==========================================================================
+   1.5-SECOND ERRATIC AQUA/BLACK OPTICAL GLITCH FLASH MODE
+   ========================================================================== */
+@keyframes erraticAquaStrobe {
+    0%   { background-color: #000000 !important; color: #00ffff !important; border-color: #00ffff !important; filter: invert(0); }
+    11%  { background-color: #00ffff !important; color: #000000 !important; border-color: #000000 !important; filter: invert(1); }
+    19%  { background-color: #000000 !important; color: #00ffff !important; border-color: #00ffff !important; filter: contrast(250%); }
+    33%  { background-color: #001a1a !important; color: #00ffff !important; border-color: #00ffff !important; filter: hue-rotate(15deg); }
+    47%  { background-color: #00ffff !important; color: #000000 !important; border-color: #000000 !important; filter: invert(0); }
+    58%  { background-color: #000000 !important; color: #00ffff !important; border-color: #00ffff !important; filter: brightness(160%); }
+    72%  { background-color: #00e5ff !important; color: #000000 !important; border-color: #000000 !important; filter: invert(1); }
+    84%  { background-color: #000000 !important; color: #00ffff !important; border-color: #00ffff !important; filter: contrast(200%); }
+    100% { background-color: #000000 !important; color: #00ffff !important; border-color: #00ffff !important; filter: invert(0); }
+}
+
+body.aqua-glitch-active,
+body.aqua-glitch-active * {
+    background-color: #000000 !important;
+    color: #00ffff !important;
+    border-color: #00ffff !important;
+    animation: erraticAquaStrobe 0.14s steps(2, end) infinite !important;
+}
+
+/* ==========================================================================
    STRICT CLI MONOCHROMATIC & NEGATIVE-STATE THEME OVERRIDES
    ========================================================================== */
-body.cli-mode, 
-body.cli-mode * {
+body.cli-mode:not(.aqua-glitch-active), 
+body.cli-mode:not(.aqua-glitch-active) *:not(#persistent-aqua-eye-btn):not(#persistent-aqua-eye-btn *) {
     background-color: var(--cli-bg, #050000) !important;
     color: var(--cli-text, #ff0000) !important;
     border-color: var(--cli-text, #ff0000) !important;
@@ -34,26 +72,26 @@ body.cli-mode * {
 }
 
 /* Standard Interactive Elements in CLI Mode: Negative Fill (Solid Phosphor) */
-body.cli-mode button:not(.cli-tab-inactive):not(.cli-item-inactive),
-body.cli-mode select,
-body.cli-mode a.cli-btn {
+body.cli-mode:not(.aqua-glitch-active) button:not(.cli-tab-inactive):not(.cli-item-inactive):not(#persistent-aqua-eye-btn),
+body.cli-mode:not(.aqua-glitch-active) select,
+body.cli-mode:not(.aqua-glitch-active) a.cli-btn {
     background-color: var(--cli-text, #ff0000) !important;
     color: var(--cli-bg, #050000) !important;
     border: 1px solid var(--cli-text, #ff0000) !important;
     font-weight: 700 !important;
 }
 
-body.cli-mode button:not(.cli-tab-inactive):not(.cli-item-inactive) *,
-body.cli-mode select *,
-body.cli-mode a.cli-btn * {
+body.cli-mode:not(.aqua-glitch-active) button:not(.cli-tab-inactive):not(.cli-item-inactive):not(#persistent-aqua-eye-btn) *,
+body.cli-mode:not(.aqua-glitch-active) select *,
+body.cli-mode:not(.aqua-glitch-active) a.cli-btn * {
     background-color: transparent !important;
     color: var(--cli-bg, #050000) !important;
     border-color: var(--cli-bg, #050000) !important;
 }
 
 /* Inactive Tabs & Unselected Items in CLI Mode: Hollow Background */
-body.cli-mode button.cli-tab-inactive,
-body.cli-mode .cli-item-inactive {
+body.cli-mode:not(.aqua-glitch-active) button.cli-tab-inactive,
+body.cli-mode:not(.aqua-glitch-active) .cli-item-inactive {
     background-color: var(--cli-bg, #050000) !important;
     color: var(--cli-text, #ff0000) !important;
     border: 1px solid var(--cli-text, #ff0000) !important;
@@ -61,15 +99,15 @@ body.cli-mode .cli-item-inactive {
     opacity: 0.85;
 }
 
-body.cli-mode button.cli-tab-inactive *,
-body.cli-mode .cli-item-inactive * {
+body.cli-mode:not(.aqua-glitch-active) button.cli-tab-inactive *,
+body.cli-mode:not(.aqua-glitch-active) .cli-item-inactive * {
     background-color: transparent !important;
     color: var(--cli-text, #ff0000) !important;
 }
 
 /* Active Sidebar Channel / P2P Item in CLI Mode: Inverted Negative Block */
-body.cli-mode .cli-item-active,
-body.cli-mode .cli-item-active * {
+body.cli-mode:not(.aqua-glitch-active) .cli-item-active,
+body.cli-mode:not(.aqua-glitch-active) .cli-item-active * {
     background-color: var(--cli-text, #ff0000) !important;
     color: var(--cli-bg, #050000) !important;
     border-color: var(--cli-text, #ff0000) !important;
@@ -77,19 +115,19 @@ body.cli-mode .cli-item-active * {
 }
 
 /* Text Inputs & Checkboxes in CLI Mode */
-body.cli-mode input[type="text"],
-body.cli-mode input[type="password"] {
+body.cli-mode:not(.aqua-glitch-active) input[type="text"],
+body.cli-mode:not(.aqua-glitch-active) input[type="password"] {
     background-color: var(--cli-bg, #050000) !important;
     color: var(--cli-text, #ff0000) !important;
     border: 1px solid var(--cli-text, #ff0000) !important;
 }
 
-body.cli-mode input::placeholder {
+body.cli-mode:not(.aqua-glitch-active) input::placeholder {
     color: var(--cli-text, #ff0000) !important;
     opacity: 0.5 !important;
 }
 
-body.cli-mode input[type="checkbox"] {
+body.cli-mode:not(.aqua-glitch-active) input[type="checkbox"] {
     accent-color: var(--cli-text, #ff0000) !important;
     border: 1px solid var(--cli-text, #ff0000) !important;
 }
