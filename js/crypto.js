@@ -1,3 +1,4 @@
+// VoicePulse Web Crypto Engine - Version 0017
 let cryptoKey = null;
 
 export async function initE2EEKeys() {
