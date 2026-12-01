@@ -2,7 +2,6 @@ let cryptoKey = null;
 
 export async function initE2EEKeys() {
     try {
-        // Deterministic shared vault key derived via PBKDF2 so cross-browser nodes can decrypt E2EE payloads
         const enc = new TextEncoder();
         const baseKey = await window.crypto.subtle.importKey(
             "raw",
