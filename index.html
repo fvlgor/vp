@@ -80,10 +80,16 @@
                         class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 focus:outline-none font-mono">
                 </div>
 
-                <div>
+<div>
                     <label class="text-xs font-bold uppercase tracking-wider block mb-1">Passphrase / Password</label>
-                    <input type="password" id="gate-password" required placeholder="Enter passphrase..."
-                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 focus:outline-none font-mono">
+                    <div class="relative flex items-center">
+                        <input type="password" id="gate-password" required placeholder="Enter passphrase..."
+                            class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-3.5 pr-10 py-2.5 text-xs text-slate-100 focus:outline-none font-mono">
+                        <button type="button" onclick="window.VP.toggleGatePasswordVisibility()" id="gate-pass-toggle-btn"
+                            class="absolute right-2 px-2 py-1 rounded text-[10px] border" title="Show/Hide Password">
+                            <i id="gate-pass-toggle-icon" class="fa-solid fa-eye"></i>
+                        </button>
+                    </div>
                     <p class="text-[10px] opacity-70 mt-1.5 font-mono">
                         New handles register with SHA-256 salted verification (subject to Admin approval mode).
                     </p>
