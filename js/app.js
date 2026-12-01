@@ -31,7 +31,6 @@ import {
 const STORAGE_STATE_KEY = 'vp_persistent_vault_state_v18';
 
 let isAuthenticated = false;
-let initialAuthMode = 'login'; // 'login' or 'signup'
 let pendingUserHandle = null;
 let currentUser = {
     id: 'node_' + Math.random().toString(36).substring(2, 9),
@@ -343,7 +342,7 @@ window.onload = async function() {
         document.body.classList.remove('cli-font', 'cli-mode');
     }
 
-setInitialAuthMode('login');
+    fillRandomAuthHandle();
 
     updateBootProgress(45, 'Deriving AES-GCM-256 cryptographic keys...');
     await initE2EEKeys();
@@ -424,7 +423,7 @@ function logoutUser() {
     document.getElementById('admin-console-btn').classList.remove('flex');
     document.getElementById('user-name-display').textContent = 'Locked';
     document.getElementById('gate-password').value = '';
-    setInitialAuthMode('login');
+    fillRandomAuthHandle();
     document.getElementById('auth-gate').classList.remove('hidden');
 }
 
@@ -488,48 +487,6 @@ async function sendBeepSignal(toneKey) {
     await dispatchAndRenderMessage(msg, label);
 }
 
-function setInitialAuthMode(mode) {
-    initialAuthMode = mode === 'signup' ? 'signup' : 'login';
-    const loginBtn = document.getElementById('gate-mode-login-btn');
-    const signupBtn = document.getElementById('gate-mode-signup-btn');
-    const labelEl = document.getElementById('gate-handle-label');
-    const randBtn = document.getElementById('gate-randomize-btn');
-    const userInput = document.getElementById('gate-username');
-    const hintEl = document.getElementById('gate-mode-hint');
-    const submitBtn = document.getElementById('gate-submit-btn');
-    const errBox = document.getElementById('gate-error-msg');
-
-    if (errBox) errBox.classList.add('hidden');
-
-    if (initialAuthMode === 'signup') {
-        if (loginBtn) loginBtn.classList.add('cli-tab-inactive');
-        if (signupBtn) signupBtn.classList.remove('cli-tab-inactive');
-        if (labelEl) labelEl.textContent = 'Random Sign-Up Handle (Read-Only)';
-        if (randBtn) randBtn.classList.remove('hidden');
-        if (userInput) {
-            userInput.readOnly = true;
-            userInput.placeholder = '';
-            userInput.classList.add('cursor-not-allowed', 'opacity-90');
-        }
-        fillRandomAuthHandle();
-        if (hintEl) hintEl.textContent = 'Sign Up generates a random read-only handle (use New Random Name to cycle) and submits for approval.';
-        if (submitBtn) submitBtn.innerHTML = '<i class="fa-solid fa-user-plus"></i> Sign Up With Random Handle';
-    } else {
-        if (loginBtn) loginBtn.classList.remove('cli-tab-inactive');
-        if (signupBtn) signupBtn.classList.add('cli-tab-inactive');
-        if (labelEl) labelEl.textContent = 'Username / Handle';
-        if (randBtn) randBtn.classList.add('hidden');
-        if (userInput) {
-            userInput.readOnly = false;
-            userInput.value = '';
-            userInput.placeholder = 'Enter existing username...';
-            userInput.classList.remove('cursor-not-allowed', 'opacity-90');
-        }
-        if (hintEl) hintEl.textContent = 'Enter an existing username and password to log in.';
-        if (submitBtn) submitBtn.innerHTML = '<i class="fa-solid fa-key"></i> Log In';
-    }
-}
-
 function fillRandomAuthHandle() {
     const input = document.getElementById('gate-username');
     if (!input) return;
@@ -549,21 +506,25 @@ async function handleInitialAuthSubmit(e) {
     const passInput = document.getElementById('gate-password').value;
     const errBox = document.getElementById('gate-error-msg');
 
-    if (!handleInput || !passInput) return;
+if (!handleInput || !passInput) return;
     errBox.classList.add('hidden');
 
     const verifyMode = initialAuthMode === 'signup' ? 'register' : 'login';
+    console.info(`[VP Auth] Submitting ${verifyMode} request for handle "${handleInput}".`);
     const res = await verifyOrRegisterAccount(handleInput, passInput, accountApprovalMode, verifyMode);
     if (!res.ok) {
-        if (res.pending) {
+        if (res.pending && !res.isAdmin) {
+            console.info(`[VP Auth] Handle "${handleInput}" queued under review.`);
             showPendingApprovalScreen(res.handle || handleInput);
             return;
         }
+        console.warn(`[VP Auth] Authentication failed: ${res.error}`);
         errBox.textContent = res.error;
         errBox.classList.remove('hidden');
         return;
     }
 
+    console.info(`[VP Auth] Access granted (isAdmin=${Boolean(res.isAdmin)}).`);
     completeUserSessionSetup(handleInput, res.isAdmin);
     document.getElementById('auth-gate').classList.add('hidden');
 
@@ -2448,7 +2409,6 @@ window.VP = {
     regenerateSessionHandle,
     openChangePasswordModal,
     triggerAquaGlitchFlash,
-    setInitialAuthMode,
     handleInitialAuthSubmit,
     fillRandomAuthHandle,
     completeApprovedLogin,
