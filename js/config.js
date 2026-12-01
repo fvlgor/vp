@@ -17,7 +17,7 @@ export const APP_CONSTANTS = {
     CHANNEL_INACTIVITY_MS: 180 * 24 * 3600 * 1000, // 6 Months
     AUTOBURN_DELAY_MS: 120000, // 120 Seconds
     ADJECTIVES: ['Solid', 'Evil', 'Resilient', 'Bastard', 'Swift', 'Cosmic', 'Silent', 'San', 'Neon', 'Cyber', 'Shadow', 'Solar', 'Quantum', 'Hyper'],
-    NOUNS: ['Dasturd', 'Falcon', 'Tiger', 'Wizard', 'Ninja', 'Ghost', 'Phoenix', 'Rider', 'Voyager', 'Spark', 'Titan', 'Snake']
+    NOUNS: ['Idiot', 'Dasturd', 'Falcon', 'Tiger', 'Wizard', 'Ninja', 'Ghost', 'Phoenix', 'Rider', 'Voyager', 'Spark', 'Titan', 'Snake']
 };
 
 export function generateRandomName() {
