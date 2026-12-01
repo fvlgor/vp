@@ -119,7 +119,7 @@ export async function purgeExpiredCloudRecords() {
             where("lastActive", "<=", sixMonthsCutoff),
             limit(25)
         );
-        const chanSnaps = await getDocs(inactiveChannelsQuery);
+const chanSnaps = await getDocs(inactiveChannelsQuery);
         chanSnaps.forEach(docSnap => {
             deleteDoc(docSnap.ref).catch(() => {});
         });
